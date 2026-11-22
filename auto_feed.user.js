@@ -102,7 +102,7 @@
 // @require      https://greasyfork.org/scripts/444988-music-helper/code/music-helper.js?version=1268106
 // @icon         https://kp.m-team.cc//favicon.ico
 // @run-at       document-end
-// @version      2.1.1.5
+// @version      2.1.1.6
 // @grant        GM_xmlhttpRequest
 // @grant        GM_setClipboard
 // @grant        GM_setValue
@@ -4958,7 +4958,6 @@ function check_team(raw_info, s_name, forward_site) {
     }
     $(`select[name="${s_name}"]>option`).map(function(index,e){
         var name = raw_info.name.split(/(19|20)\d{2}/).pop();
-        console.log(forward_site)
         if (forward_site == '慕雪阁') {
             name = raw_info.name.split(/Blu-ray/i).pop();
         }
@@ -9365,7 +9364,12 @@ function auto_feed() {
                 if (mediainfo !== '暂无媒体信息') {
                     raw_info.descr += `\n  \n[quote]${mediainfo.trim()}[/quote]\n  \n`;
                     try{
-                        var intro = raw_info.descr.indexOf('◎简　　介');
+                        var intro = Math.max(
+                            raw_info.descr.indexOf('◎简　　介'),
+                            raw_info.descr.indexOf('◎主　　演'),
+                            raw_info.descr.indexOf('◎豆瓣链接')
+                        );
+                        console.log(intro);
                         intro = intro ? intro: 300;
                         var pictures = raw_info.descr.match(/(\[url=.*?\])?\[img\].*?\[\/img\](\[\/url\])?/g);
                         pictures.forEach(item=>{
@@ -15289,7 +15293,7 @@ function auto_feed() {
         }
         for (i = 0; i < allinput.length; i++) {
             if (allinput[i].name == 'name' && forward_site != 'GPW' && forward_site != 'OpenCD') { //填充标题
-                if (['HDChina', 'NanYang', 'CMCT', 'iTS', 'NPUPT', 'xthor'].indexOf(forward_site) > -1) {
+                if (['NanYang', 'CMCT', 'iTS', 'NPUPT', 'xthor'].indexOf(forward_site) > -1) {
                     allinput[i].value = raw_info.name.replace(/\s/g, ".");
                 } else if (forward_site == 'TTG') {
                     raw_info.name = raw_info.name.replace(/(5\.1|2\.0|7\.1|1\.0)/, function(data){
