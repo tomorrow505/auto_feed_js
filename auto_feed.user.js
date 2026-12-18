@@ -102,7 +102,7 @@
 // @require      https://greasyfork.org/scripts/444988-music-helper/code/music-helper.js?version=1268106
 // @icon         https://kp.m-team.cc//favicon.ico
 // @run-at       document-end
-// @version      2.1.1.6
+// @version      2.1.1.7
 // @grant        GM_xmlhttpRequest
 // @grant        GM_setClipboard
 // @grant        GM_setValue
@@ -1783,7 +1783,6 @@ function add_search_urls(container, imdbid, imdbno, search_name, mode) {
     if (raw_info.url) {
         tmp_search_list = used_search_list.map((e)=> {
             if (e.match(/avistaz|privatehd|cinemaz/)) {
-                var domain = e.match(/avistaz|privatehd|cinemaz/)[0];
                 if (raw_info.type == "剧集" || raw_info.name.match(/S\d+|E\d+/i)) {
                     var o = $(e).attr('href');
                     var d = $(e).attr('href').replace(/torrents\?in=1&.*/, 'tv-shows?search=&imdb={imdbid}');
@@ -2097,6 +2096,8 @@ function walkDOM(n) {
         } else if (n.nodeName == 'TD' && n.innerHTML.match(/此处包含部分隐藏内容/)) {
             n.innerHTML = '';
         } else if (n.nodeName == 'DIV' && site_url.match(/tjupt/i) && n.id == 'formatMediainfo') {
+            n.innerHTML = '';
+        } else if (n.nodeName == 'DIV' && site_url.match(/audiences/i) && n.classList.contains('mi-card--mediainfo')) {
             n.innerHTML = '';
         }
         if (n.hasChildNodes()) {
@@ -4947,6 +4948,7 @@ function reBuildHref(raw_info, forward_r) {
     if ($('.search_urls').length) {
         $('.search_urls').hide();
     }
+    search_name = get_search_name(raw_info.name);
     add_search_urls(container, imdbid, imdbno, search_name, 0);
     rebuild_href(raw_info);
 }
@@ -11180,6 +11182,12 @@ function auto_feed() {
             tbody = tbody.parentNode;
         }
 
+        if (origin_site == 'Audiences') {
+            tbody = document.getElementById('detailsTable');
+            raw_info.full_mediainfo = document.getElementsByClassName('mi-card__raw')[0].textContent;
+            raw_info.url = match_link('imdb', document.getElementsByClassName('mc-detail-hero-shell')[0].innerHTML);
+        }
+
         //-------------------------------------根据table获取其他信息——包含插入节点（混合）-------------------------------------------
         var tds = tbody.getElementsByTagName("td");
         if (origin_site == 'HUDBT'){
@@ -13919,6 +13927,25 @@ function auto_feed() {
                 }
                 var _id = this.id;
                 var _href = this.href;
+                re_forward(_id, _href, raw_info);
+            });
+        } else if (origin_site == 'HDArea') {
+            $('.forward_a').click(function(e){
+                e.preventDefault();
+                if (if_exclusive && search_mode) {
+                    return;
+                }
+                if (search_mode == 0) {
+                    window.open(this.href, '_blank');
+                    return;
+                }
+                raw_info.descr = '';
+                var _id = this.id;
+                var _href = this.href;
+                descr = document.getElementById('kdescr');
+                descr_box = descr.cloneNode(true);
+                raw_info.descr = walkDOM(descr_box);
+                raw_info.descr = add_thanks(raw_info.descr);
                 re_forward(_id, _href, raw_info);
             });
         } else if (origin_site == 'TTG') {
