@@ -1,6 +1,7 @@
 import { TorrentMeta } from '../../types/TorrentMeta';
 import { NexusFieldValue, NexusFillProfile, NexusSelectMapping, NexusTitleOverride } from '../../types/SiteConfig';
 import { getMetaLabels } from './labels';
+import { isSeasonPackTitle } from './season';
 
 export interface ResolvedNexusSelectAssignment {
     field: keyof NexusFillProfile;
@@ -141,9 +142,8 @@ export function resolveNexusProfileValues(
     const isAtmos = /Atmos/i.test(fullBlob);
     const isTrueHd = /True.?HD/i.test(fullBlob);
     const isRemuxName = /remux/i.test(title);
-    const isComplete = Boolean(labels.complete || /S\d+[^E]|complete/i.test(title) || /全\d+集/.test(smallDescr));
+    const isComplete = Boolean(labels.complete || isSeasonPackTitle(title) || /complete/i.test(title) || /全\d+集/.test(smallDescr));
     const hasEpisode = /E\d+/i.test(title);
-    const hasSeason = /S\d+/i.test(title);
 
     const ctx = {
         title,
@@ -191,7 +191,7 @@ export function resolveNexusProfileValues(
                     if (rk) typeKeys.push(`${meta.type}_${rk}`);
                 }
                 if (hasEpisode) typeKeys.push(`${meta.type}_ep`);
-                if (isComplete || hasSeason) typeKeys.push(`${meta.type}_pack`);
+                if (isComplete) typeKeys.push(`${meta.type}_pack`);
                 typeKeys.push(meta.type);
             }
             push('type', profile.type.selector, pickFromMap(profile.type, typeKeys, ctx));

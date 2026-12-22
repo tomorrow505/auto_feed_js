@@ -190,7 +190,7 @@
 | HDU | https://pt.hdupt.com/ | :heavy_check_mark: | :heavy_check_mark: | ✅ | 待测试 | 好多油 |
 | HDVideo | https://hdvideo.one/ | :heavy_check_mark: | :heavy_check_mark: | ✅ | 待测试 | 国内新站 |
 | HD-Only | https://hd-only.org/ | :heavy_check_mark: | :heavy_check_mark: | ✅ | 实验性（待测试） | 法国站点，不活跃ban |
-| HHClub | https://hhanclub.top/ | :x: | :heavy_check_mark: | ✅ | 实验性（待测试） | 憨憨club，WEB站 |
+| HHClub | https://hhanclub.net/ | :x: | :heavy_check_mark: | ✅ | 实验性（待测试） | 憨憨club，WEB站 |
 | HITPT | https://www.hitpt.com/ | :heavy_check_mark: | :heavy_check_mark: | ✅ | 实验性（待测试） | 百川 |
 | HUDBT | https://hudbt.hust.edu.cn/ | :heavy_check_mark: | :heavy_check_mark: | ✅ | 实验性（待测试） | 华科蝴蝶教育站 |
 | ICC | https://www.icc2022.com/ | :heavy_check_mark: | :heavy_check_mark: | ✅ | 待测试 | ICC |
@@ -217,7 +217,7 @@
 | OnlyEncodes | https://onlyencodes.cc/ | :heavy_check_mark: | :heavy_check_mark: | ✅ | 待测试 | 外网影视站，unit3d |
 | OpenCD | https://open.cd/ | :heavy_check_mark: | :heavy_check_mark: | ✅ | 已实测修复（双向） | 皇后，国内音乐佼佼者 |
 | OPS | https://orpheus.network/ | :heavy_check_mark: | :heavy_check_mark: | ✅ | 已实测修复（双向） | GZ音乐站，已适配 |
-| Oshen | http://www.oshen.win/ | :heavy_check_mark: | :heavy_check_mark: | ✅ | 待测试 | 欧神 |
+| Oshen | https://www.oshen.win/ | :heavy_check_mark: | :heavy_check_mark: | ✅ | 待测试 | 欧神 |
 | OurBits | https://ourbits.club/ | :heavy_check_mark: | :heavy_check_mark: | ✅ | 已测试 | 我堡 |
 | PHD | https://privatehd.to/ | :heavy_check_mark: | :heavy_check_mark: | ✅ | 待测试（已切至 AvistaZ 引擎） | avz姐妹站，英语影视 |
 | Panda | https://pandapt.net/ | :heavy_check_mark: | :heavy_check_mark: | ✅ | 待测试 | 熊猫站 |
@@ -234,9 +234,9 @@
 | PTT | https://www.pttime.org/ | :heavy_check_mark: | :heavy_check_mark: | ✅ | 待测试 | 5元神站 |
 | PTZone | https://ptzone.xyz/ | :heavy_check_mark: | :heavy_check_mark: | ✅ | 待测试 | 国内新站 |
 | PuTao | https://pt.sjtu.edu.cn/ | :heavy_check_mark: | :heavy_check_mark: | ✅ | 实验性（待测试） | 上交葡萄教育站 |
-| QingQa | https://qingwapt.com/ | :heavy_check_mark: | :heavy_check_mark: | ✅ | 待测试 | 青蛙 |
+| QingWa | https://www.qingwapt.com/ | :heavy_check_mark: | :heavy_check_mark: | ✅ | 待测试 | 青蛙 |
 | RED | https://redacted.sh/ | :heavy_check_mark: | :heavy_check_mark: | ✅ | 已实测修复（双向） | 红，世界第一音乐站 |
-| ReelFlix | https://reelflix.xyz/ | :heavy_check_mark: | :heavy_check_mark: | ✅ | 待测试 | 外网影视站，unit3d |
+| ReelFliX | https://reelflix.cc/ | :heavy_check_mark: | :heavy_check_mark: | ✅ | 待测试 | 外网影视站，unit3d |
 | RouSi | https://rousi.pro/ | :heavy_check_mark: | :heavy_check_mark: | ✅ | 实验性（待测试） | 新版 React 表单 |
 | RS | https://resource.xidian.edu.cn/ | :heavy_check_mark: | :heavy_check_mark: | ✅ | 实验性（待测试） | 西电教育站，外网不开 |
 | SC | https://secret-cinema.pw/ | :heavy_check_mark: | :heavy_check_mark: | ⚠️ | 本地流程验证 | 小众电影外站，GZ架构；已补 source/target tracker，支持 group-only 源页注入与 SC 上传字段 |

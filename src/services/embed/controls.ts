@@ -1,7 +1,7 @@
 import { getUiText } from '../../ui/i18n';
 import $ from 'jquery';
 import { TorrentMeta } from '../../types/TorrentMeta';
-import { AppSettings } from '../SettingsService';
+import { AppSettings, SettingsService } from '../SettingsService';
 import { SiteCatalogService } from '../SiteCatalogService';
 import { ForwardLinkService } from '../ForwardLinkService';
 import { QuickLinkService } from '../QuickLinkService';
@@ -44,15 +44,12 @@ import {
             if (hostEl.__autofeedSettingsListener) {
                 window.removeEventListener('autofeed:settings-updated', hostEl.__autofeedSettingsListener);
             }
-            const onSettingsUpdated: EventListener = (ev) => {
+            const onSettingsUpdated: EventListener = () => {
                 if (!document.contains(hostEl)) {
                     window.removeEventListener('autofeed:settings-updated', onSettingsUpdated);
                     return;
                 }
-                const nextSettings = (ev as CustomEvent<AppSettings>).detail;
-                if (nextSettings) {
-                    void renderForwardRow(container, meta, nextSettings);
-                }
+                void SettingsService.load().then((next) => renderForwardRow(container, meta, next));
             };
             hostEl.__autofeedSettingsListener = onSettingsUpdated;
             window.addEventListener('autofeed:settings-updated', onSettingsUpdated);
@@ -112,7 +109,7 @@ import {
                 chdBaseUrl: settings.chdBaseUrl,
                 tlBaseUrl: settings.tlBaseUrl,
                 lang: settings.uiLanguage
-            });
+            }, meta);
             const searchUrl = ForwardLinkService.getSearchUrl(site, meta, {
                 chdBaseUrl: settings.chdBaseUrl,
                 tlBaseUrl: settings.tlBaseUrl,

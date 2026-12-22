@@ -160,6 +160,9 @@ export interface SiteConfig {
     /** Upload page path relative to baseUrl. Defaults per framework (see config/frameworks.ts). */
     uploadPath?: string;
 
+    /** Upload page path for TV releases, on sites with a separate TV form. */
+    tvUploadPath?: string;
+
     /** Dupe-search URL templates relative to baseUrl. Defaults per framework. */
     search?: SiteSearchTemplates;
 

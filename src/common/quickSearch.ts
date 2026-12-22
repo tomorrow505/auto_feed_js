@@ -106,6 +106,26 @@ export const DEFAULT_QUICK_SEARCH_TEMPLATES: string[] = Array.from(
     new Set([...LEGACY_DEFAULT_SEARCH_TEMPLATES, ...LEGACY_EXTENDED_SEARCH_TEMPLATES])
 );
 
+/** Built-in templates whose site closed (null) or moved, exactly as shipped up to v5.2.0. */
+const DEAD_QUICK_SEARCH_TEMPLATES = new Map<string, string | null>([
+    ['<a href="https://fearnopeer.com/torrents?imdbId={imdbid}#page/1" target="_blank">FNP</a>', null],
+    ['<a href="https://www.joyhd.net/torrents.php?incldead=0&spstate=0&inclbookmarked=0&search={imdbid}&search_area=4&search_mode=0" target="_blank">JoyHD</a>', null],
+    [
+        '<a href="https://reelflix.xyz/torrents?imdbId={imdbid}#page/1" target="_blank">ReelFliX</a>',
+        '<a href="https://reelflix.cc/torrents?imdbId={imdbid}#page/1" target="_blank">ReelFliX</a>'
+    ]
+]);
+
+/** Fix dead built-in templates in a saved list. Lines the user wrote or edited, and the order, are kept. */
+export const migrateDeadQuickSearchTemplates = (lines: string[]): string[] => {
+    if (!Array.isArray(lines)) return lines;
+    return lines.flatMap((line) => {
+        const fixed = DEAD_QUICK_SEARCH_TEMPLATES.get(String(line).trim());
+        if (fixed === undefined) return [line];
+        return fixed === null ? [] : [fixed];
+    });
+};
+
 const resolveSearchName = (meta: Partial<TorrentMeta>): string => {
     const searchNameRaw = getSearchName(meta.title || '', meta.type) || meta.title || '';
     if (!(meta.title || '').match(/S\d+/i)) return searchNameRaw;

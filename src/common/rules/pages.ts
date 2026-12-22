@@ -38,3 +38,8 @@ export function isGenericDetailPage(url: URL): boolean {
 export function isUploadLikeUrl(url: string): boolean {
     return /upload|offer|torrents\/create|torrents\/upload|torrent\/upload|torrents\/add|upload\.php|p_torrent\/video_upload|#\/torrent\/add|\/torrent\/add/i.test(url);
 }
+
+/** Whether a link carries exactly this torrent id (`id=123` must not match `id=1234`). */
+export function hrefHasTorrentId(href: string | null | undefined, id: string): boolean {
+    return !!id && new RegExp(`(?:[?&;][\\w-]*=|/)${id}(?!\\w)`, 'i').test(href || '');
+}

@@ -3,6 +3,7 @@ import { SiteConfig } from '../types/SiteConfig';
 import { defaultSearch, defaultUploadPath } from '../config/frameworks';
 import { extractImdbId } from '../common/rules/links';
 import { getSearchName } from '../common/rules/search';
+import { isSeriesRelease } from '../common/rules/season';
 import { GMAdapter } from './GMAdapter';
 
 export interface ForwardLinkOptions {
@@ -30,10 +31,11 @@ const joinUrl = (base: string, path: string) => {
     return `${base}${path}`;
 };
 
-const buildUploadUrl = (site: SiteConfig, options?: ForwardLinkOptions): string => {
+const buildUploadUrl = (site: SiteConfig, options?: ForwardLinkOptions, meta?: TorrentMeta): string => {
     const base = resolveBaseUrl(site, options);
     if (!base) return '#';
-    return joinUrl(base, site.uploadPath || defaultUploadPath(site.type));
+    const tvPath = meta && isSeriesRelease(meta) ? site.tvUploadPath : '';
+    return joinUrl(base, tvPath || site.uploadPath || defaultUploadPath(site.type));
 };
 
 const buildSearchUrl = (site: SiteConfig, meta: TorrentMeta, options?: ForwardLinkOptions): string => {
@@ -117,8 +119,8 @@ const resolveGazelleMovieUploadUrl = async (
 };
 
 export class ForwardLinkService {
-    static getUploadUrl(site: SiteConfig, options?: ForwardLinkOptions): string {
-        return buildUploadUrl(site, options);
+    static getUploadUrl(site: SiteConfig, options?: ForwardLinkOptions, meta?: TorrentMeta): string {
+        return buildUploadUrl(site, options, meta);
     }
 
     static getSearchUrl(site: SiteConfig, meta: TorrentMeta, options?: ForwardLinkOptions): string {
@@ -133,6 +135,6 @@ export class ForwardLinkService {
         if (site.groupUpload) {
             return resolveGazelleMovieUploadUrl(site, meta, options);
         }
-        return buildUploadUrl(site, options);
+        return buildUploadUrl(site, options, meta);
     }
 }

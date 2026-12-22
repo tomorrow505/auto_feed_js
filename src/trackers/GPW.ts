@@ -6,6 +6,7 @@ import { extractImdbId, matchLink } from '../common/rules/links';
 import { getMediainfoPictureFromDescr } from '../common/rules/media';
 import { htmlToBBCode } from '../utils/htmlToBBCode';
 import { repeat } from '../common/dom/repeat';
+import { hrefHasTorrentId } from '../common/rules/pages';
 
 // Dedicated engine entry for GPW.
 export class GPWEngine extends GazelleEngine {
@@ -106,7 +107,7 @@ export class GPWEngine extends GazelleEngine {
             }
 
             const findGazelleDownloadHref = (tid: string): string => {
-                const exact = $(`a[href*="download&id=${tid}"]`).first().attr('href') || '';
+                const exact = $(`a[href*="download&id=${tid}"]`).filter((_, a) => hrefHasTorrentId(a.getAttribute('href'), tid)).first().attr('href') || '';
                 if (exact) return exact;
                 const anchors = Array.from(document.querySelectorAll('a[href*="action=download"]')) as HTMLAnchorElement[];
                 for (const a of anchors) {

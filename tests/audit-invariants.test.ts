@@ -66,7 +66,7 @@ test('SettingsService.migrate runs legacy KG/SC/TJUPT/HDT enablement once and re
 
     // Pre-v5.2 config (schemaVersion < 2): adds KG/SC/TJUPT/HDT once and strips source-only sites.
     const first = SettingsService.migrate({ ...base, schemaVersion: 1 });
-    assert.equal(first.schemaVersion, 2);
+    assert.equal(first.schemaVersion, 3);
     assert.ok(first.enabledSites.includes('KG'));
     assert.ok(first.enabledSites.includes('HDT'));
     assert.equal(first.enabledSites.includes('FileList'), false);

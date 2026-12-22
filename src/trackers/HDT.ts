@@ -8,6 +8,7 @@ import { getAudioCodecSel, getCodecSel, getLabel, getMediumSel, getStandardSel, 
 import { getMediainfoPictureFromDescr } from '../common/rules/media';
 import { dispatchFormEvents, setAllFormValues, setFirstFormValue, readFieldValue } from '../common/dom/form';
 import { isPage } from '../common/rules/pages';
+import { isSeasonPackTitle } from '../common/rules/season';
 
 const HDT_ANNOUNCE = 'https://hdts-announce.ru/announce.php';
 
@@ -185,7 +186,7 @@ export class HDTEngine extends BaseEngine {
         applyHeaderFields();
         [300, 900, 1800].forEach((ms) => window.setTimeout(applyHeaderFields, ms));
 
-        if ((meta.title || '').match(/[^T]S\d+[^E]|complete/i)) {
+        if (isSeasonPackTitle(meta.title || '') || /complete/i.test(meta.title || '')) {
             setField('select[name="season"]', 'true');
         }
         try {

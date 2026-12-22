@@ -1,6 +1,6 @@
 import { SiteCatalogService } from './SiteCatalogService';
 import { GMAdapter } from './GMAdapter';
-import { DEFAULT_QUICK_SEARCH_TEMPLATES } from '../common/quickSearch';
+import { DEFAULT_QUICK_SEARCH_TEMPLATES, migrateDeadQuickSearchTemplates } from '../common/quickSearch';
 
 export interface AppSettings {
     ptpImgApiKey: string;
@@ -112,7 +112,7 @@ const DEFAULT_SETTINGS: AppSettings = {
         HDT: false
     },
     uiLanguage: 'zh',
-    schemaVersion: 2
+    schemaVersion: 3
 };
 
 export class SettingsService {
@@ -146,6 +146,12 @@ export class SettingsService {
             });
         }
 
+        // Saved lists are full copies of the built-in templates, so fixes to the defaults never reach them.
+        if (prevSchema < 3) {
+            migrated.quickSearchList = migrateDeadQuickSearchTemplates(migrated.quickSearchList);
+            migrated.quickSearchPresets = migrateDeadQuickSearchTemplates(migrated.quickSearchPresets);
+        }
+
         const enabledSites = Array.from(enabledSet);
         const favoriteSites = Array.from(favoriteSet);
         const listQuickSearch = settings.showSearchOnList as any;
@@ -158,7 +164,7 @@ export class SettingsService {
             settings.filterForwardTargetsByType === undefined
                 ? DEFAULT_SETTINGS.filterForwardTargetsByType
                 : !!settings.filterForwardTargetsByType;
-        return { ...migrated, enabledSites, favoriteSites, showSearchOnList, filterForwardTargetsByType, schemaVersion: 2 };
+        return { ...migrated, enabledSites, favoriteSites, showSearchOnList, filterForwardTargetsByType, schemaVersion: 3 };
     }
 
     static async load(): Promise<AppSettings> {
@@ -192,7 +198,8 @@ export class SettingsService {
         await GMAdapter.setValue(this.KEY, data);
         try {
             if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
-                window.dispatchEvent(new CustomEvent('autofeed:settings-updated', { detail: normalized }));
+                // The host page can listen to this event too: never attach settings (passwords, cookies, API keys).
+                window.dispatchEvent(new CustomEvent('autofeed:settings-updated'));
             }
         } catch {}
     }

@@ -4,6 +4,7 @@ import { SiteConfig } from '../types/SiteConfig';
 import { htmlToBBCode } from '../utils/htmlToBBCode';
 import { extractImdbId, matchLink } from '../common/rules/links';
 import { fetchGazelleRipLogs } from './musicRipLogs';
+import { hrefHasTorrentId } from '../common/rules/pages';
 
 export interface MusicMetaPayload {
     musicName: string;
@@ -256,9 +257,8 @@ export async function parseMusicGazelle(config: SiteConfig, currentUrl: string):
 
     // Format row + Edition row (semantic matching — handles text links AND lztr icon images like FLAC.png / Lossless.png)
     const downloadAnchor = torrentId
-        ? (document.querySelector(
-              `a[href*="action=download"][href*="id=${torrentId}"], a[href*="download&id=${torrentId}"]`
-          ) as HTMLAnchorElement | null)
+        ? (Array.from(document.querySelectorAll('a[href*="action=download"], a[href*="download&id="]')) as HTMLAnchorElement[])
+              .find((a) => hrefHasTorrentId(a.getAttribute('href'), torrentId)) || null
         : null;
     const rowEl =
         (torrentId ? document.getElementById(`torrent${torrentId}`) : null) ||
@@ -383,10 +383,7 @@ export async function parseMusicGazelle(config: SiteConfig, currentUrl: string):
         tags.push('soundtrack');
     }
 
-    const torrentHref =
-        (torrentId && $(`a[href*="action=download"][href*="id=${torrentId}"]`).first().attr('href')) ||
-        (torrentId && $(`a[href*="download&id=${torrentId}"]`).first().attr('href')) ||
-        '';
+    const torrentHref = downloadAnchor?.getAttribute('href') || '';
     const imdbUrl = matchLink('imdb', document.body.innerHTML) || '';
 
     const finalCover = unwrapOpsImageCacheUrl(cover);

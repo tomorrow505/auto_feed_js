@@ -65,6 +65,7 @@ export const Unit3DSites: SiteConfig[] = [
         keywords: ['privatehd.to'],
         baseUrl: 'https://privatehd.to/',
         uploadPath: 'upload/movie',
+        tvUploadPath: 'upload/tv',
         search: {
             imdb: 'movies?search=&imdb={imdb}',
             name: 'torrents?in=1&search={name}'

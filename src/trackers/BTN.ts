@@ -8,6 +8,7 @@ import { getAudioCodecSel, getCodecSel, getMediumSel, getStandardSel } from '../
 import { getMediainfoPictureFromDescr } from '../common/rules/media';
 import { getSearchName } from '../common/rules/search';
 import { dispatchFormEvents, readFieldValue } from '../common/dom/form';
+import { hrefHasTorrentId } from '../common/rules/pages';
 
 function buildBtnSceneName(
     rawName: string,
@@ -214,8 +215,8 @@ export class BTNEngine extends GazelleEngine {
         const description = `${mediainfo ? `[quote]\n${mediainfo}\n[/quote]\n\n` : ''}${imgBbcode}`.trim();
 
         let torrentHref =
-            (tid ? $(`a[href*="download&id=${tid}"]`).first().attr('href') : '') ||
-            $('a[href*="action=download"]').first().attr('href') ||
+            // Never fall back to another torrent's link when the page names a specific one.
+            $('a[href*="action=download"]').filter((_, a) => !tid || hrefHasTorrentId(a.getAttribute('href'), tid)).first().attr('href') ||
             '';
         let torrentUrl = '';
         if (torrentHref) {

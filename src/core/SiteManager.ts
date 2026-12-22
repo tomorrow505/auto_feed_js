@@ -275,11 +275,13 @@ export class SiteManager {
         } catch { }
 
         const notify = $(`<div id="autofeed-founddata-toast" style="position:fixed; bottom:10px; right:10px; z-index:99997; padding: 12px 14px; background: #4CAF50; color: white; border-radius: 5px; box-shadow: 0 2px 10px rgba(0,0,0,0.3); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; max-width: 520px; pointer-events: auto; opacity:${toastOpacity};">
-        <span style="font-size: 12px;">${text("转发数据", "Forwarding data")}: <strong>${meta.title}</strong></span>
+        <span style="font-size: 12px;">${text("转发数据", "Forwarding data")}: <strong class="autofeed-toast-title"></strong></span>
         <button id="autofeed-fill-btn" style="background: white; color: #4CAF50; border: none; padding: 4px 8px; border-radius: 3px; cursor: pointer; font-weight: bold;">${text("重新填充", "Fill again")}</button>
         <button id="autofeed-close-btn" style="background: transparent; color: white; border: 1px solid white; padding: 4px 8px; border-radius: 3px; cursor: pointer;">${text("关闭", "Close")}</button>
       </div>`);
 
+        // Titles come from another tracker's page: insert as text, never as HTML.
+        notify.find('.autofeed-toast-title').text(meta.title || '');
         $('body').append(notify);
 
         const { normalizeMeta } = await import('../common/rules/normalize');

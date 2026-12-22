@@ -6,7 +6,7 @@ import { extractImdbId } from '../common/rules/links';
 import { getMediainfoPictureFromDescr } from '../common/rules/media';
 import { setAllFormValues, setFirstFormValue, readFieldValue } from '../common/dom/form';
 import { GMAdapter } from '../services/GMAdapter';
-import { hasIdQuery, isPage } from '../common/rules/pages';
+import { hasIdQuery, hrefHasTorrentId, isPage } from '../common/rules/pages';
 
 function getScTorrentId(currentUrl: string): string {
     try {
@@ -29,7 +29,7 @@ function getScTorrentBox(torrentId: string): JQuery<HTMLElement> {
     if (torrentId) {
         const exact = $(`#torrent${torrentId}, #torrent_${torrentId}, #torrent_detail_${torrentId}`).first();
         if (exact.length) return exact as JQuery<HTMLElement>;
-        const byLink = $(`a[href*="torrentid=${torrentId}"], a[href*="download&id=${torrentId}"], a[href*="download.php?id=${torrentId}"]`).first().closest('tr');
+        const byLink = $(`a[href*="torrentid=${torrentId}"], a[href*="download&id=${torrentId}"], a[href*="download.php?id=${torrentId}"]`).filter((_, a) => hrefHasTorrentId(a.getAttribute('href'), torrentId)).first().closest('tr');
         if (byLink.length) return byLink as JQuery<HTMLElement>;
     }
     const withDownload = $('#torrent_details tr, table.torrent_table tr').filter((_, el) => {
@@ -124,8 +124,8 @@ export class SCEngine extends GazelleEngine {
             if (name) meta.title = name;
 
             const download =
-                row.find(`a[href*="download&id=${torrentId}"], a[href*="download.php?id=${torrentId}"], a[href*="download.php"][href*="${torrentId}"], a[href*="action=download"][href*="${torrentId}"]`).first().attr('href') ||
-                $(`a[href*="download&id=${torrentId}"], a[href*="download.php?id=${torrentId}"], a[href*="download.php"][href*="${torrentId}"], a[href*="action=download"][href*="${torrentId}"]`).first().attr('href') ||
+                row.find(`a[href*="download&id=${torrentId}"], a[href*="download.php?id=${torrentId}"], a[href*="download.php"][href*="${torrentId}"], a[href*="action=download"][href*="${torrentId}"]`).filter((_, a) => hrefHasTorrentId(a.getAttribute('href'), torrentId)).first().attr('href') ||
+                $(`a[href*="download&id=${torrentId}"], a[href*="download.php?id=${torrentId}"], a[href*="download.php"][href*="${torrentId}"], a[href*="action=download"][href*="${torrentId}"]`).filter((_, a) => hrefHasTorrentId(a.getAttribute('href'), torrentId)).first().attr('href') ||
                 '';
             if (download) {
                 meta.torrentUrl = new URL(download, this.currentUrl).href;

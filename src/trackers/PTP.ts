@@ -9,7 +9,7 @@ import { getAudioCodecSel, getCodecSel, getMediumSel, getStandardSel, getType } 
 import { rebuildReleaseTitleFromMedia } from '../common/rules/titleRebuild';
 import { getSizeFromDescr } from '../common/rules/helpers';
 import { HtmlFetchService } from '../services/HtmlFetchService';
-import { hasIdQuery, isPage } from '../common/rules/pages';
+import { hasIdQuery, hrefHasTorrentId, isPage } from '../common/rules/pages';
 import { readFieldValue } from '../common/dom/form';
 import { repeat } from '../common/dom/repeat';
 
@@ -366,14 +366,14 @@ export class PTPEngine extends BaseEngine {
         let downloadLink = '';
         if (torrentId) {
             downloadLink =
-                $torrentBox.find(`a[href*="download&id=${torrentId}"]`).first().attr('href') ||
-                $torrentBox.find(`a[href*="download.php?id=${torrentId}"]`).first().attr('href') ||
+                $torrentBox.find(`a[href*="download&id=${torrentId}"]`).filter((_, a) => hrefHasTorrentId(a.getAttribute('href'), torrentId)).first().attr('href') ||
+                $torrentBox.find(`a[href*="download.php?id=${torrentId}"]`).filter((_, a) => hrefHasTorrentId(a.getAttribute('href'), torrentId)).first().attr('href') ||
                 '';
         }
         if (!downloadLink) {
             downloadLink =
-                $(`a[href*="download&id=${torrentId}"]`).first().attr('href') ||
-                $(`a[href*="download.php?id=${torrentId}"]`).first().attr('href') ||
+                $(`a[href*="download&id=${torrentId}"]`).filter((_, a) => hrefHasTorrentId(a.getAttribute('href'), torrentId)).first().attr('href') ||
+                $(`a[href*="download.php?id=${torrentId}"]`).filter((_, a) => hrefHasTorrentId(a.getAttribute('href'), torrentId)).first().attr('href') ||
                 '';
         }
         let torrentUrl = '';

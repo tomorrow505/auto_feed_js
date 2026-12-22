@@ -79,6 +79,7 @@ export const SpecialSites: SiteConfig[] = [
         keywords: ['avistaz.to'],
         baseUrl: 'https://avistaz.to/',
         uploadPath: 'upload/movie',
+        tvUploadPath: 'upload/tv',
         search: {
             imdb: 'movies?search=&imdb={imdb}',
             name: 'torrents?in=1&search={name}'
@@ -91,6 +92,7 @@ export const SpecialSites: SiteConfig[] = [
         keywords: ['cinemaz.to'],
         baseUrl: 'https://cinemaz.to/',
         uploadPath: 'upload/movie',
+        tvUploadPath: 'upload/tv',
         experimental: true,
         search: {
             imdb: 'movies?search=&imdb={imdb}',

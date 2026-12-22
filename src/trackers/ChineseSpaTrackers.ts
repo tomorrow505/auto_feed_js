@@ -6,7 +6,7 @@ import { SiteConfig } from '../types/SiteConfig';
 import { extractDoubanId, extractImdbId, matchLink } from '../common/rules/links';
 import { getAudioCodecSel, getCodecSel, getMediumSel, getStandardSel, getType } from '../common/rules/text';
 import { getMediainfoPictureFromDescr } from '../common/rules/media';
-import { dispatchFormEvents, setAllFormValues, setFirstFormValue } from '../common/dom/form';
+import { dispatchFormEvents, readFieldValue, setAllFormValues, setFirstFormValue } from '../common/dom/form';
 import { SettingsService } from '../services/SettingsService';
 import { GMAdapter } from '../services/GMAdapter';
 
@@ -54,6 +54,11 @@ async function waitForEl<T extends Element>(finder: () => T | null, timeout = 12
 export class ZhuqueEngine extends BaseEngine {
     constructor(config: SiteConfig, url: string) {
         super(config, url);
+    }
+
+    // The default check reads NexusPHP field names, so it would refill over the user's edits here.
+    isFillComplete(): boolean {
+        return !!readFieldValue(['#form_item_title']);
     }
 
     isSourcePage(url: URL): boolean {
@@ -159,6 +164,11 @@ export class YemaPTEngine extends BaseEngine {
         super(config, url);
     }
 
+    // The default check reads NexusPHP field names, so it would refill over the user's edits here.
+    isFillComplete(): boolean {
+        return !!readFieldValue(['input[id*="showName"]', 'input[name="showName"]']);
+    }
+
     isSourcePage(_url: URL): boolean {
         return false;
     }
@@ -217,6 +227,11 @@ export class YemaPTEngine extends BaseEngine {
 export class RouSiEngine extends BaseEngine {
     constructor(config: SiteConfig, url: string) {
         super(config, url);
+    }
+
+    // The default check reads NexusPHP field names, so it would refill over the user's edits here.
+    isFillComplete(): boolean {
+        return !!readFieldValue(['#torrent-title']);
     }
 
     isSourcePage(_url: URL): boolean {
@@ -286,6 +301,11 @@ export class HDCityEngine extends NexusPHPEngine {
 
     constructor(config: SiteConfig, url: string) {
         super(config, url);
+    }
+
+    // The default check reads NexusPHP field names, so it would refill over the user's edits here.
+    isFillComplete(): boolean {
+        return !!readFieldValue(document.getElementById('bigname') ? ['#bigname'] : ['#name', 'input[name="name"]']);
     }
 
     async recoverForwardMeta(): Promise<TorrentMeta | null> {

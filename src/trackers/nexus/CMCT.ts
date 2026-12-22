@@ -9,6 +9,7 @@ import { repeat } from '../../common/dom/repeat';
 import { getMetaLabels } from '../../common/rules/labels';
 import { readFieldValue } from '../../common/dom/form';
 import { stripLeadingPtgenBlock } from '../../services/PtgenService';
+import { isSeasonPackTitle } from '../../common/rules/season';
 
 const retry = (fn: () => void, times = 8, delayMs = 220) => repeat(fn, times, delayMs);
 
@@ -316,7 +317,7 @@ export class CMCTEngine extends NexusPHPEngine {
             }
             setSelectValue('select[name="browsecat"], #browsecat', browsecat);
 
-            if ((meta.type === '剧集' || meta.type === '动漫') && /S\d+[^E]/i.test(nameBlob)) {
+            if ((meta.type === '剧集' || meta.type === '动漫') && isSeasonPackTitle(nameBlob)) {
                 checkInput('input[name="pack"], #pack', true);
             }
 
