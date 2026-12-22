@@ -9,6 +9,9 @@ import { getAudioCodecSel, getCodecSel, getMediumSel, getStandardSel, getType } 
 import { rebuildReleaseTitleFromMedia } from '../common/rules/titleRebuild';
 import { getSizeFromDescr } from '../common/rules/helpers';
 import { HtmlFetchService } from '../services/HtmlFetchService';
+import { hasIdQuery, hrefHasTorrentId, isPage } from '../common/rules/pages';
+import { readFieldValue } from '../common/dom/form';
+import { repeat } from '../common/dom/repeat';
 
 const cleanTitle = (name: string) => name.replace(/\[|\]|\(|\)|mkv$|mp4$/gi, '').trim();
 
@@ -162,6 +165,18 @@ export class PTPEngine extends BaseEngine {
         super(config, url);
     }
 
+    // Group pages (`?id=`) and single torrents (`?torrentid=`) are both forwardable.
+    isSourcePage(url: URL): boolean {
+        return isPage(url, 'torrents.php') && hasIdQuery(url);
+    }
+
+    isFillComplete(): boolean {
+        const name = readFieldValue(['input[name="name"]', '#name', 'input[name="title"]', '#title']);
+        const releaseDesc = readFieldValue(['textarea[name="release_desc"]', '#release_desc', 'textarea[name="info"]', '#info']);
+        const source = readFieldValue(['#source', 'select[name="source"]']);
+        return !!name && releaseDesc.length > 60 && !!source;
+    }
+
     async parse(): Promise<TorrentMeta> {
         this.log('Parsing PTP page...');
 
@@ -189,8 +204,8 @@ export class PTPEngine extends BaseEngine {
             const t = cleanTitle(String(s || '').trim());
             if (!t) return;
             if (t.length < 5) return;
-            if (t.match(/^(show|hide)\\b/i)) return;
-            if (t.match(/media\\s*info/i)) return;
+            if (t.match(/^(show|hide)\b/i)) return;
+            if (t.match(/media\s*info/i)) return;
             titleCandidates.push(t);
         };
 
@@ -200,7 +215,7 @@ export class PTPEngine extends BaseEngine {
             if (lastGuard) {
                 const as = lastGuard.getElementsByTagName('a');
                 for (let i = 0; i < as.length; i++) {
-                    const onclick = (as[i].getAttribute('onclick') || '').replace(/\\s+/g, ' ').trim();
+                    const onclick = (as[i].getAttribute('onclick') || '').replace(/\s+/g, ' ').trim();
                     if (onclick.includes('MediaInfoToggleShow')) {
                         push(as[i].textContent || '');
                     }
@@ -222,13 +237,13 @@ export class PTPEngine extends BaseEngine {
             if (!t) return score;
             if (t.match(/(2160p|1080p|1080i|720p|480p|576p|4k|uhd|8k)/i)) score += 6;
             if (t.match(/(WEB[- .]?DL|WEBRIP|HDTV|Blu[- ]?ray|BDRip|REMUX|DVDRip|DVD)/i)) score += 4;
-            if (t.match(/(x264|x265|H\\.?264|H\\.?265|AVC|HEVC|VC-1|MPEG-2|XviD|DivX|AV1)/i)) score += 3;
-            if (t.match(/-(?!\\s)([A-Za-z0-9]{2,})$/)) score += 2; // release group
-            if (t.match(/(19|20)\\d{2}/)) score += 1;
+            if (t.match(/(x264|x265|H\.?264|H\.?265|AVC|HEVC|VC-1|MPEG-2|XviD|DivX|AV1)/i)) score += 3;
+            if (t.match(/-(?!\s)([A-Za-z0-9]{2,})$/)) score += 2; // release group
+            if (t.match(/(19|20)\d{2}/)) score += 1;
             if (t.includes('.')) score += 1;
             // Penalize direct file paths / very raw filenames.
-            if (t.match(/\\.(mkv|mp4|avi|m2ts|ts|iso|rar|zip)$/i)) score -= 5;
-            if (t.includes('/') || t.includes('\\\\')) score -= 8;
+            if (t.match(/\.(mkv|mp4|avi|m2ts|ts|iso|rar|zip)$/i)) score -= 5;
+            if (t.includes('/') || t.includes('\\')) score -= 8;
             return score;
         };
 
@@ -253,9 +268,9 @@ export class PTPEngine extends BaseEngine {
 
         if (!title) {
             title = $('.page__title').first().text().trim() || $('h1').first().text().trim();
-            title = title.replace(/\\[.*?\\]/g, '').trim();
+            title = title.replace(/\[.*?\]/g, '').trim();
         }
-        title = title.replace(/\\s+-\\s+/i, '-').trim();
+        title = title.replace(/\s+-\s+/i, '-').trim();
 
         let description = '';
         let fullMediaInfo = '';
@@ -351,14 +366,14 @@ export class PTPEngine extends BaseEngine {
         let downloadLink = '';
         if (torrentId) {
             downloadLink =
-                $torrentBox.find(`a[href*="download&id=${torrentId}"]`).first().attr('href') ||
-                $torrentBox.find(`a[href*="download.php?id=${torrentId}"]`).first().attr('href') ||
+                $torrentBox.find(`a[href*="download&id=${torrentId}"]`).filter((_, a) => hrefHasTorrentId(a.getAttribute('href'), torrentId)).first().attr('href') ||
+                $torrentBox.find(`a[href*="download.php?id=${torrentId}"]`).filter((_, a) => hrefHasTorrentId(a.getAttribute('href'), torrentId)).first().attr('href') ||
                 '';
         }
         if (!downloadLink) {
             downloadLink =
-                $(`a[href*="download&id=${torrentId}"]`).first().attr('href') ||
-                $(`a[href*="download.php?id=${torrentId}"]`).first().attr('href') ||
+                $(`a[href*="download&id=${torrentId}"]`).filter((_, a) => hrefHasTorrentId(a.getAttribute('href'), torrentId)).first().attr('href') ||
+                $(`a[href*="download.php?id=${torrentId}"]`).filter((_, a) => hrefHasTorrentId(a.getAttribute('href'), torrentId)).first().attr('href') ||
                 '';
         }
         let torrentUrl = '';
@@ -390,7 +405,18 @@ export class PTPEngine extends BaseEngine {
         }
         if (aspectRatio) meta.aspectRatio = aspectRatio;
         if (torrentUrl) meta.torrentUrl = torrentUrl;
-        // PTP torrents are movies by definition in this script's workflow.
+        // PTP hosts movies plus miniseries/concerts/stand-ups; detect miniseries from page header/tags so BTN & NexusPHP TV routing work accurately.
+        const pageHeaderText = `${$('.page__title').first().text()} ${$('h2').first().text()}`;
+        const isPtpMiniseries =
+            /\b(?:mini[\s.-]?series|limited[\s.-]?series)\b/i.test(pageHeaderText) ||
+            /\b(?:mini[\s.-]?series|limited[\s.-]?series)\b/i.test(meta.title || '') ||
+            /\bS0?1\b/i.test(meta.title || '');
+        if (isPtpMiniseries) {
+            meta.type = '剧集';
+            if (!/\bmini[\s.-]?series\b/i.test(meta.editionInfo || '')) {
+                meta.editionInfo = [meta.editionInfo, 'Miniseries'].filter(Boolean).join(' / ');
+            }
+        }
         meta.type = meta.type || '电影';
         if (!meta.type && meta.title) meta.type = getType(meta.title);
 
@@ -533,18 +559,17 @@ export class PTPEngine extends BaseEngine {
                 codecValue = 'x265';
                 break;
             case 'VC-1':
-                codecValue = 'VC-1';
+            case 'AV1':
+            case 'MPEG-2':
+            case 'MPEG-4':
+                codecValue = 'Other';
+                otherCodec = meta.codecSel || '';
                 break;
             case 'XVID':
                 codecValue = 'XviD';
                 break;
             case 'DIVX':
                 codecValue = 'DivX';
-                break;
-            case 'MPEG-2':
-            case 'MPEG-4':
-                codecValue = 'Other';
-                otherCodec = meta.codecSel || '';
                 break;
         }
         if ((meta.title || '').match(/dvd5/i)) {
@@ -622,15 +647,7 @@ export class PTPEngine extends BaseEngine {
             dispatch(el, 'change');
             dispatch(el, 'input');
         };
-        const retry = (fn: () => void, times = 18, delayMs = 350) => {
-            let i = 0;
-            const tick = () => {
-                i += 1;
-                try { fn(); } catch {}
-                if (i < times) setTimeout(tick, delayMs);
-            };
-            tick();
-        };
+        const retry = (fn: () => void, times = 18, delayMs = 350) => repeat(fn, times, delayMs);
         const imdbInputSel = '#imdb, input[name="imdb"]';
         const autofillSel = '#autofill, input#autofill, button#autofill';
 

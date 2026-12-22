@@ -38,7 +38,6 @@ const LEGACY_DEFAULT_SEARCH_TEMPLATES: string[] = [
     '<a href="https://privatehd.to/torrents?in=1&search={search_name}" target="_blank">PHD</a>',
     '<a href="https://avistaz.to/torrents?in=1&search={search_name}" target="_blank">AVZ</a>',
     '<a href="https://cinemaz.to/torrents?in=1&search={search_name}" target="_blank">CNZ</a>',
-    '<a href="https://xthor.tk/browse.php?sch={search_name}" target="_blank">xTHOR</a>',
     '<a href="https://cinematik.net/torrents?imdbId={imdbid}#page/1" target="_blank">Tik</a>',
     '<a href="https://nzbs.in/search?query=imdb:{imdbid}" target="_blank">IN</a>',
     '<a href="https://search.douban.com/movie/subject_search?search_text={imdbid}" target="_blank">Douban</a>',
@@ -53,16 +52,14 @@ const LEGACY_EXTENDED_SEARCH_TEMPLATES: string[] = [
     '<a href="https://greatposterwall.com/torrents.php?searchstr={imdbid}" target="_blank">GPW</a>',
     '<a href="https://anthelion.me/torrents.php?order_by=time&order_way=desc&searchstr={search_name}&search_type=0&taglist=&tags_type=0" target="_blank">ANT</a>',
     '<a href="https://nebulance.io/torrents.php?order_by=time&order_way=desc&searchtext={search_name}&search_type=0&taglist=&tags_type=0" target="_blank">NBL</a>',
-    '<a href="https://www.morethantv.me/torrents/browse?searchtext={search_name}" target="_blank">MTV</a>',
     '<a href="http://tv-vault.me/torrents.php?action=advanced&searchstr=&searchtags=&tags_type=1&groupdesc=&imdbid={imdbid}" target="_blank">TVV</a>',
     '<a href="https://open.cd/torrents.php?incldead=0&spstate=0&inclbookmarked=0&search={search_name}&search_area=0&search_mode=0" target="_blank">OpenCD</a>',
     '<a href="https://orpheus.network/torrents.php?searchstr={search_name}&tags_type=0&order=time&sort=desc&group_results=1&cleardefault=Clear+default&action=basic&searchsubmit=1" target="_blank">OPS</a>',
     '<a href="https://redacted.sh/torrents.php?searchstr={search_name}" target="_blank">RED</a>',
     '<a href="https://kp.m-team.cc/browse?keyword={search_name}" target="_blank">MTeam</a>',
     '<a href="https://aither.cc/torrents?imdbId={imdbid}#page/1" target="_blank">Aither</a>',
-    '<a href="https://fearnopeer.com/torrents?imdbId={imdbid}#page/1" target="_blank">FNP</a>',
     '<a href="https://onlyencodes.cc/torrents?imdbId={imdbid}#page/1" target="_blank">OnlyEncodes</a>',
-    '<a href="https://reelflix.xyz/torrents?imdbId={imdbid}#page/1" target="_blank">ReelFliX</a>',
+    '<a href="https://reelflix.cc/torrents?imdbId={imdbid}#page/1" target="_blank">ReelFliX</a>',
     '<a href="https://monikadesign.uk/torrents?name={search_name}&imdbId={imdbno}&sortField=size" target="_blank">Monika</a>',
     '<a href="https://zhuque.in/torrent/search/{zhuque_payload}" target="_blank">ZHUQUE</a>',
     '<a href="https://www.agsvpt.com/torrents.php?incldead=0&spstate=0&inclbookmarked=0&search={imdbid}&search_area=4&search_mode=0" target="_blank">AGSV</a>',
@@ -82,7 +79,6 @@ const LEGACY_EXTENDED_SEARCH_TEMPLATES: string[] = [
     '<a href="https://pt.upxin.net/torrents.php?incldead=0&spstate=0&inclbookmarked=0&search={imdbid}&search_area=4&search_mode=0" target="_blank">HDU</a>',
     '<a href="https://www.hitpt.com/torrents.php?incldead=0&spstate=0&inclbookmarked=0&search={imdbid}&search_area=4&search_mode=0" target="_blank">HITPT</a>',
     '<a href="https://hudbt.hust.edu.cn/torrents.php?incldead=0&spstate=0&inclbookmarked=0&search={imdbid}&search_area=4&search_mode=0" target="_blank">HUDBT</a>',
-    '<a href="https://www.joyhd.net/torrents.php?incldead=0&spstate=0&inclbookmarked=0&search={imdbid}&search_area=4&search_mode=0" target="_blank">JoyHD</a>',
     '<a href="https://nanyangpt.com/torrents.php?incldead=0&spstate=0&inclbookmarked=0&search={imdbid}&search_area=4&search_mode=0" target="_blank">NanYang</a>',
     '<a href="https://www.nexushd.org/torrents.php?incldead=0&spstate=0&inclbookmarked=0&search={imdbid}&search_area=4&search_mode=0" target="_blank">NexusHD</a>',
     '<a href="https://npupt.com/torrents.php?incldead=0&spstate=0&inclbookmarked=0&search={imdbid}&search_area=4&search_mode=0" target="_blank">NPUPT</a>',
@@ -109,6 +105,26 @@ const LEGACY_EXTENDED_SEARCH_TEMPLATES: string[] = [
 export const DEFAULT_QUICK_SEARCH_TEMPLATES: string[] = Array.from(
     new Set([...LEGACY_DEFAULT_SEARCH_TEMPLATES, ...LEGACY_EXTENDED_SEARCH_TEMPLATES])
 );
+
+/** Built-in templates whose site closed (null) or moved, exactly as shipped up to v5.2.0. */
+const DEAD_QUICK_SEARCH_TEMPLATES = new Map<string, string | null>([
+    ['<a href="https://fearnopeer.com/torrents?imdbId={imdbid}#page/1" target="_blank">FNP</a>', null],
+    ['<a href="https://www.joyhd.net/torrents.php?incldead=0&spstate=0&inclbookmarked=0&search={imdbid}&search_area=4&search_mode=0" target="_blank">JoyHD</a>', null],
+    [
+        '<a href="https://reelflix.xyz/torrents?imdbId={imdbid}#page/1" target="_blank">ReelFliX</a>',
+        '<a href="https://reelflix.cc/torrents?imdbId={imdbid}#page/1" target="_blank">ReelFliX</a>'
+    ]
+]);
+
+/** Fix dead built-in templates in a saved list. Lines the user wrote or edited, and the order, are kept. */
+export const migrateDeadQuickSearchTemplates = (lines: string[]): string[] => {
+    if (!Array.isArray(lines)) return lines;
+    return lines.flatMap((line) => {
+        const fixed = DEAD_QUICK_SEARCH_TEMPLATES.get(String(line).trim());
+        if (fixed === undefined) return [line];
+        return fixed === null ? [] : [fixed];
+    });
+};
 
 const resolveSearchName = (meta: Partial<TorrentMeta>): string => {
     const searchNameRaw = getSearchName(meta.title || '', meta.type) || meta.title || '';

@@ -10,10 +10,6 @@ import { ImageHostService } from '../services/ImageHostService';
 import { ImdbAspectRatioService } from '../services/ImdbAspectRatioService';
 
 const TIK_BASE_CONTENT = `
-[center][img]{poster}[/img]
-{screenshots}
-[/center]
-
 [b][color=blue]SYNOPSIS:[/color][/b]
 {en_descr}
 
@@ -156,23 +152,22 @@ function normalizeAspectRatioValue(v: unknown): string {
     return `${r}:1`;
 }
 
-function normalizeAspectRatioText(v: string): string {
-    const raw = String(v || '').replace(/\s+/g, ' ').trim();
-    if (!raw) return '';
-    const ratio = raw.match(/(\d+(?:\.\d+)?\s*:\s*\d+(?:\.\d+)?)/)?.[1] || '';
-    if (ratio) return ratio.replace(/\s+/g, '');
-    const dec = raw.match(/\b(\d(?:\.\d{1,3})?)\b/)?.[1] || '';
-    if (dec) {
-        const n = parseFloat(dec);
-        if (Number.isFinite(n) && n > 1) return `${Number(n.toFixed(2))}:1`;
-    }
-    return raw;
+function normalizeAspectRatioText(value: string): string {
+    return ImdbAspectRatioService.normalizeAspectRatio(value);
 }
 
-function extractPixhostImageUrlFromTag(tag: string): string {
-    const img = tag.match(/\[img\](.*?)\[\/img\]/i)?.[1] || '';
-    if (!img) return '';
-    return ImageHostService.getFullSizeUrl(img);
+// Film aspect ratio is independent of the encoded video's display aspect ratio.
+export function stripTikImages(description: string): string {
+    return description
+        .replace(/\[url(?:=[^\]]+)?\]\s*\[img(?:=[^\]]+)?\][\s\S]*?\[\/img\]\s*\[\/url\]/gi, '')
+        .replace(/\[img(?:=[^\]]+)?\][\s\S]*?\[\/img\]/gi, '')
+        .replace(/<img\b[^>]*>/gi, '');
+}
+
+export function updateTikFilmAspectRatio(description: string, ratio: string): string {
+    const normalized = ImdbAspectRatioService.normalizeAspectRatio(ratio);
+    if (!normalized) return description;
+    return description.replace(/^Film Aspect Ratio\.*\s*:[^\r\n]*/m, 'Film Aspect Ratio..: ' + normalized);
 }
 
 function parseLangListFromMedia(text: string, kind: 'audio' | 'sub'): string[] {
@@ -225,8 +220,11 @@ async function fetchImdbBasics(imdbUrl: string): Promise<{
     try {
         const resp = await GMAdapter.xmlHttpRequest({
             method: 'GET',
-            url
+            url,
+            withCredentials: true,
+            timeout: 8000
         });
+        if (resp?.status !== 200) return {};
         const html = resp?.responseText || '';
         if (!html) return {};
 
@@ -306,20 +304,7 @@ async function fetchImdbBasics(imdbUrl: string): Promise<{
             }
         } catch {}
 
-        let aspect_ratio = '';
-        try {
-            if (json?.aspectRatio) {
-                aspect_ratio = normalizeAspectRatioText(String(json.aspectRatio).trim());
-            }
-        } catch {}
-        try {
-            const li = Array.from(doc.querySelectorAll('li.ipc-metadata-list__item')).find((e) =>
-                (e.textContent || '').includes('Aspect ratio')
-            );
-            if (li) {
-                aspect_ratio = normalizeAspectRatioText((li.textContent || '').replace('Aspect ratio', '').trim());
-            }
-        } catch {}
+        const aspect_ratio = ImdbAspectRatioService.extractFromDocument(doc);
 
         try {
             const rows = Array.from(doc.querySelectorAll('li.ipc-metadata-list__item'));
@@ -338,15 +323,6 @@ async function fetchImdbBasics(imdbUrl: string): Promise<{
                             .trim();
                         if (text) country = mapCountryName(text.split(/\s{2,}|\n/)[0].trim());
                     }
-                }
-            }
-            if (!aspect_ratio) {
-                const li = rows.find((e) => /Aspect ratio/i.test(e.textContent || ''));
-                if (li) {
-                    aspect_ratio = normalizeAspectRatioText((li.textContent || '')
-                        .replace(/Aspect ratio/i, '')
-                        .replace(/\s+/g, ' ')
-                        .trim());
                 }
             }
         } catch {}
@@ -370,16 +346,6 @@ async function fetchImdbBasics(imdbUrl: string): Promise<{
                 if (names.length) country = uniqKeepOrder(names).join(', ');
             } catch {}
         }
-        if (!aspect_ratio) {
-            try {
-                aspect_ratio = normalizeAspectRatioText(
-                    html.match(/Aspect ratio[\s\S]{0,120}?([0-9.]+\s*:\s*[0-9.]+)/i)?.[1]?.trim() ||
-                    html.match(/"aspectRatio"\s*:\s*"([^"]+)"/i)?.[1]?.trim() ||
-                    ''
-                );
-            } catch {}
-        }
-
         return {
             poster: poster || undefined,
             en_descr: en_descr || undefined,
@@ -410,7 +376,8 @@ async function fetchTmdbBasicsByImdb(imdbId: string): Promise<{
             const resp = await GMAdapter.xmlHttpRequest({
                 method: 'GET',
                 url,
-                headers: { accept: 'application/json' }
+                headers: { accept: 'application/json' },
+                timeout: 10000
             });
             const text = resp?.responseText || '{}';
             return JSON.parse(text);
@@ -471,37 +438,12 @@ async function fetchTmdbBasicsByImdb(imdbId: string): Promise<{
     return {};
 }
 
-async function fetchImdbTechnicalAspectRatio(imdbId: string, imdbUrl?: string): Promise<string> {
-    const id = extractImdbId(String(imdbId || '')) || extractImdbId(String(imdbUrl || '')) || '';
-    if (!id) return '';
-    const techUrl = `https://www.imdb.com/title/${id}/technical/?ref_=tt_spec_sm`;
-    try {
-        const resp = await GMAdapter.xmlHttpRequest({
-            method: 'GET',
-            url: techUrl
-        });
-        const html = resp?.responseText || '';
-        if (!html) return '';
-
-        const doc = new DOMParser().parseFromString(html, 'text/html');
-        const rows = Array.from(doc.querySelectorAll('tr, li, div'));
-        for (const row of rows) {
-            const text = (row.textContent || '').replace(/\s+/g, ' ').trim();
-            if (!/Aspect ratio/i.test(text)) continue;
-            const m = text.match(/Aspect ratio\s*[:：]?\s*([0-9.]+\s*:\s*[0-9.]+)/i);
-            if (m?.[1]) return normalizeAspectRatioText(m[1]);
-        }
-
-        const m2 =
-            html.match(/Aspect ratio[\s\S]{0,220}?([0-9.]+\s*:\s*[0-9.]+)/i) ||
-            html.match(/"aspectRatio"\s*:\s*"([^"]+)"/i);
-        return normalizeAspectRatioText(m2?.[1] || '');
-    } catch {
-        return '';
-    }
-}
-
 export class TikEngine extends Unit3DClassicEngine {
+    protected applyClassicSiteTypeSelection(): boolean {
+        // Tik fills `#autotype` with BD100/BD66/BD50/BD25/DVD9/DVD5 in `fill()`; skip generic Unit3D type_id mapping.
+        return true;
+    }
+
     async parse(): Promise<TorrentMeta> {
         const meta = await super.parse();
 
@@ -533,32 +475,52 @@ export class TikEngine extends Unit3DClassicEngine {
     async fill(meta: TorrentMeta): Promise<void> {
         const rawDescrForTitle = `${meta.fullMediaInfo || ''}\n${meta.description || ''}`.trim();
         const expectedTikTitle = this.buildTikTargetTitle(meta, rawDescrForTitle);
-        await super.fill({ ...meta, targetTitle: expectedTikTitle || meta.title || '' });
+        const selector = 'textarea#bbcode-description, textarea[name="description"], textarea#upload-form-description, textarea#description';
+        const previous = document.querySelector(selector) as HTMLTextAreaElement | null;
+        if (previous) previous.value = '';
+        const mediaInfo = getMediainfoPictureFromDescr(rawDescrForTitle, { mediumSel: meta.mediumSel }).mediainfo;
+        // The base adapter must not briefly insert source image links while metadata loads.
+        await super.fill({ ...meta, targetTitle: expectedTikTitle || meta.title || '', description: '', images: [], fullMediaInfo: meta.fullMediaInfo || mediaInfo });
 
         try {
             const title = meta.title || '';
             const descr = rawDescrForTitle;
-            const autotype = document.querySelector('#autotype') as HTMLSelectElement | HTMLInputElement | null;
-            if (autotype) {
-                let v = '';
-                if (/dvd5/i.test(title)) {
-                    v = /Standard.*?PAL/i.test(descr) ? '10' : '8';
-                } else if (/dvd9/i.test(title)) {
-                    v = /Standard.*?PAL/i.test(descr) ? '9' : '7';
-                } else if (/mpls/i.test(descr) && (meta.mediumSel === 'Blu-ray' || meta.mediumSel === 'UHD')) {
-                    const size = getSizeFromDescr(descr);
-                    if (0 <= size && size < 23.28) v = '6';
-                    else if (size < 46.57) v = '5';
-                    else if (size < 61.47) v = '4';
-                    else v = '3';
+            const applyTikAutotypeAndRes = () => {
+                const autotype = document.querySelector('#autotype') as HTMLSelectElement | HTMLInputElement | null;
+                if (autotype) {
+                    let v = '';
+                    const isDiscLike =
+                        meta.mediumSel === 'Blu-ray' ||
+                        meta.mediumSel === 'UHD' ||
+                        /mpls|DISC INFO|BDMV|COMPLETE[\s.]+(?:UHD[\s.]+)?BLURAY|\bBD(?:25|50|66|100)\b/i.test(`${title}\n${descr}`);
+                    if (/dvd5/i.test(title)) {
+                        v = /Standard.*?PAL/i.test(descr) ? '10' : '8';
+                    } else if (/dvd9/i.test(title)) {
+                        v = /Standard.*?PAL/i.test(descr) ? '9' : '7';
+                    } else if (isDiscLike) {
+                        const size = getSizeFromDescr(descr);
+                        if (size > 0 && size < 23.28) v = '6';
+                        else if (size >= 23.28 && size < 46.57) v = '5';
+                        else if (size >= 46.57 && size < 61.47) v = '4';
+                        else if (size >= 61.47) v = '3';
+                    }
+                    if (v && (autotype as any).value !== v) {
+                        (autotype as any).value = v;
+                        autotype.dispatchEvent(new Event('change', { bubbles: true }));
+                        autotype.dispatchEvent(new Event('input', { bubbles: true }));
+                    }
                 }
-
-                if (v) {
-                    (autotype as any).value = v;
-                    autotype.dispatchEvent(new Event('change', { bubbles: true }));
-                    autotype.dispatchEvent(new Event('input', { bubbles: true }));
+                const autores = document.querySelector('#autores') as HTMLSelectElement | null;
+                if (autores && (meta.standardSel === '4K' || /\b2160p\b/i.test(`${title}\n${descr}`))) {
+                    if (autores.value !== '2') {
+                        autores.value = '2';
+                        autores.dispatchEvent(new Event('change', { bubbles: true }));
+                        autores.dispatchEvent(new Event('input', { bubbles: true }));
+                    }
                 }
-            }
+            };
+            applyTikAutotypeAndRes();
+            [180, 500, 1200, 2500].forEach((ms) => window.setTimeout(applyTikAutotypeAndRes, ms));
         } catch {}
 
         try {
@@ -567,27 +529,22 @@ export class TikEngine extends Unit3DClassicEngine {
                 try { el.dispatchEvent(new Event('change', { bubbles: true })); } catch {}
             };
 
-            const bbcode = document.querySelector('textarea#bbcode-description, textarea[name="description"], textarea#upload-form-description, textarea#description') as HTMLTextAreaElement | null;
+            const bbcode = document.querySelector(selector) as HTMLTextAreaElement | null;
+            const initialDescription = bbcode?.value || '';
 
             const rawDescr = rawDescrForTitle;
-            const infos = getMediainfoPictureFromDescr(rawDescr, { mediumSel: meta.mediumSel });
-            const screenshots = (infos.picInfo || '').trim();
 
             const year = (meta.title || '').match(/(19|20)\d{2}/g)?.pop() || '';
             const imdbId = extractImdbId(meta.imdbId || '') || extractImdbId(meta.imdbUrl || '') || '';
             const imdbUrl = meta.imdbUrl || (imdbId ? `https://www.imdb.com/title/${imdbId}/` : '');
 
-            const imdbBasics = imdbUrl ? await fetchImdbBasics(imdbUrl) : {};
-            const tmdbBasics = imdbId ? await fetchTmdbBasicsByImdb(imdbId) : {};
-            let poster = imdbBasics.poster || tmdbBasics.poster || meta.images?.[0] || '';
-            if (poster && !poster.match(/pixhost\.to\/images\//i)) {
-                try {
-                    const tags = await ImageHostService.uploadToPixhost([poster]);
-                    const pixhostImage = extractPixhostImageUrlFromTag(tags?.[0] || '');
-                    if (pixhostImage) poster = pixhostImage;
-                } catch {}
-            }
-            const en_descr = imdbBasics.en_descr || tmdbBasics.en_descr || meta.synopsis || '';
+            const [imdbBasics, tmdbBasics, cachedImdbAspect, fetchedAspect] = await Promise.all([
+                imdbUrl ? fetchImdbBasics(imdbUrl) : Promise.resolve({} as Awaited<ReturnType<typeof fetchImdbBasics>>),
+                imdbId ? fetchTmdbBasicsByImdb(imdbId) : Promise.resolve({} as Awaited<ReturnType<typeof fetchTmdbBasicsByImdb>>),
+                imdbId ? ImdbAspectRatioService.getCachedAspectRatio(imdbId) : Promise.resolve(''),
+                imdbId || imdbUrl ? ImdbAspectRatioService.fetchAspectRatio(imdbId || imdbUrl) : Promise.resolve('')
+            ]);
+            const en_descr = stripTikImages(imdbBasics.en_descr || tmdbBasics.en_descr || meta.synopsis || '');
             const country = imdbBasics.country || tmdbBasics.country || parseCountryFallback(rawDescr) || mapCountryName(meta.sourceSel || '') || '';
 
             const runtime =
@@ -600,7 +557,11 @@ export class TikEngine extends Unit3DClassicEngine {
             const subtitles = parseLangListFromMedia(rawDescr, 'sub').join(' / ');
 
             const medium = meta.mediumSel || '';
-            const standard = meta.standardSel || '';
+            const effectiveStandard =
+                meta.standardSel === '4K' || /\b2160p\b/i.test(`${meta.title || ''}\n${rawDescr}`)
+                    ? '4K'
+                    : (meta.standardSel || '');
+            const standard = effectiveStandard;
             const codec = meta.codecSel || '';
             const size = getSizeFromDescr(rawDescr);
 
@@ -631,7 +592,7 @@ export class TikEngine extends Unit3DClassicEngine {
             let codecTag = standard === '4K' || medium === 'UHD' || format === '2160p' ? 'HEVC' : 'AVC';
             if (codec === 'MPEG-2') codecTag = 'MPEG-2';
             else if (codec === 'VC-1') codecTag = 'VC-1';
-            else if (codec === 'H265') codecTag = 'HEVC';
+            else if (codec === 'H265' || codec === 'X265') codecTag = 'HEVC';
 
             const sourceTitle = (meta.title || '').trim();
             const torrentName = expectedTikTitle;
@@ -659,22 +620,17 @@ export class TikEngine extends Unit3DClassicEngine {
             applyTikFallbackTitle();
             TITLE_REAPPLY_DELAYS.forEach((ms) => window.setTimeout(applyTikFallbackTitle, ms));
 
-            const cachedImdbAspect = !/DVD/i.test(medium) ? await ImdbAspectRatioService.getCachedAspectRatio(imdbId) : '';
-            const mediaAspect = !/DVD/i.test(medium) ? normalizeAspectRatioText(parseAspectRatioFallback(rawDescr) || '') : '';
-            const imdbTechAspect = !/DVD/i.test(medium) && !cachedImdbAspect && !imdbBasics.aspect_ratio
-                ? await ImdbAspectRatioService.fetchAspectRatio(imdbId || imdbUrl) || await fetchImdbTechnicalAspectRatio(imdbId, imdbUrl)
-                : '';
-            const waitedImdbAspect = !/DVD/i.test(medium) && !cachedImdbAspect && !imdbBasics.aspect_ratio && !imdbTechAspect
-                ? await ImdbAspectRatioService.waitForCachedAspectRatio(imdbId, 8000)
-                : '';
-            const aspect_ratio = /DVD/i.test(medium)
-                ? normalizeAspectRatioText(parseAspectRatioFallback(rawDescr) || '')
-                : normalizeAspectRatioText(mediaAspect || cachedImdbAspect || imdbBasics.aspect_ratio || imdbTechAspect || waitedImdbAspect || '');
+            const aspect_ratio =
+                imdbBasics.aspect_ratio ||
+                cachedImdbAspect ||
+                fetchedAspect ||
+                (meta.sourceSite === 'Tik' ? normalizeAspectRatioText(meta.aspectRatio || '') : '');
+            if (aspect_ratio && aspect_ratio !== cachedImdbAspect) {
+                await ImdbAspectRatioService.saveCachedAspectRatio(imdbId, aspect_ratio, imdbUrl);
+            }
             const bitrate = parseBitrateFallback(rawDescr) || '';
 
             const tpl = tikTemplateFormat(TIK_BASE_CONTENT, {
-                poster: poster || '{poster}',
-                screenshots: screenshots || '',
                 en_descr: en_descr || '',
                 imdbid: imdbId || '',
                 year: year || '',
@@ -690,18 +646,103 @@ export class TikEngine extends Unit3DClassicEngine {
             }).trim();
 
             if (bbcode && tpl) {
-                bbcode.value = tpl;
-                fire(bbcode);
+                // Preserve any edits made while external metadata was being fetched.
+                if (bbcode.value === initialDescription) {
+                    bbcode.value = tpl;
+                    fire(bbcode);
+                }
+                await this.renderUploadHelp(bbcode, meta, aspect_ratio, imdbId, imdbUrl);
             }
         } catch (e) {
             console.warn('[Auto-Feed][Tik] Template fill skipped:', e);
         }
     }
 
+    private async renderUploadHelp(
+        textarea: HTMLTextAreaElement,
+        meta: TorrentMeta,
+        ratio: string,
+        imdbId = '',
+        imdbUrl = ''
+    ) {
+        document.getElementById('autofeed-tik-upload-help')?.remove();
+        // Tik is an English tracker; always render helper instructions and controls in English.
+        const help = document.createElement('div');
+        help.id = 'autofeed-tik-upload-help';
+        help.style.cssText = 'margin:10px 0;padding:12px;border:1px solid #9aa4b2;border-radius:6px;font-size:13px;line-height:1.6;';
+        const note = document.createElement('div');
+        note.textContent =
+            'Tik releases require Hostik images. Source image links are not prefilled here; click below to open Hostik with the carried-over images, upload them there, and paste the generated BBCode into the description below.';
+        const tools = document.createElement('div');
+        tools.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px;';
+        const rehost = document.createElement('button');
+        rehost.type = 'button';
+        rehost.textContent = 'Prepare images for Hostik';
+        rehost.title = 'Opens Hostik with this torrent’s images. Upload them there and copy the generated BBCode.';
+        const status = document.createElement('span');
+        status.setAttribute('role', 'status');
+        status.style.cssText = 'display:inline-block;margin-top:6px;font-size:12px;opacity:0.9;';
+        const showRatio = (value: string) => {
+            status.textContent = value
+                ? `Film aspect ratio: ${value}`
+                : 'Film aspect ratio not found automatically (IMDb blocks background fetch until session is active) — click "Fetch ratio from IMDb".';
+        };
+        showRatio(ratio);
+        rehost.onclick = async () => {
+            rehost.disabled = true;
+            try { await ImageHostService.prepareAndOpen(meta, 'hostik'); }
+            catch { status.textContent = 'Could not prepare images for Hostik. Please try the image toolbox.'; }
+            finally { rehost.disabled = false; }
+        };
+        tools.append(rehost);
+
+        const resolvedImdbUrl = imdbUrl || (imdbId ? `https://www.imdb.com/title/${imdbId}/` : '');
+        const resolvedImdbId = imdbId || extractImdbId(resolvedImdbUrl);
+        if (resolvedImdbId && resolvedImdbUrl) {
+            const fetchRatioBtn = document.createElement('button');
+            fetchRatioBtn.type = 'button';
+            fetchRatioBtn.textContent = ratio ? 'Refresh ratio from IMDb' : 'Fetch ratio from IMDb';
+            fetchRatioBtn.title = 'Opens IMDb Technical Specifications in a temporary tab to read and fill Film Aspect Ratio automatically.';
+            fetchRatioBtn.onclick = async () => {
+                fetchRatioBtn.disabled = true;
+                fetchRatioBtn.textContent = 'Reading IMDb...';
+                try {
+                    ImdbAspectRatioService.primeFromImdbUrl(resolvedImdbUrl);
+                    const fetched = await ImdbAspectRatioService.waitForCachedAspectRatio(resolvedImdbId, 18000);
+                    if (fetched) {
+                        const updated = updateTikFilmAspectRatio(textarea.value || '', fetched);
+                        if (updated !== textarea.value) {
+                            textarea.value = updated;
+                            textarea.dispatchEvent(new Event('input', { bubbles: true }));
+                            textarea.dispatchEvent(new Event('change', { bubbles: true }));
+                        }
+                        showRatio(fetched);
+                        fetchRatioBtn.textContent = 'Refresh ratio from IMDb';
+                    } else {
+                        status.textContent = 'Could not read aspect ratio from IMDb tab (check if the movie lists an Aspect Ratio on IMDb).';
+                        fetchRatioBtn.textContent = 'Fetch ratio from IMDb';
+                    }
+                } catch {
+                    status.textContent = 'Failed to open IMDb Technical Specifications tab.';
+                    fetchRatioBtn.textContent = 'Fetch ratio from IMDb';
+                } finally {
+                    fetchRatioBtn.disabled = false;
+                }
+            };
+            tools.append(fetchRatioBtn);
+        }
+
+        help.append(note, tools, status);
+        (textarea.closest('label') || textarea).insertAdjacentElement('beforebegin', help);
+    }
+
     private buildTikTargetTitle(meta: TorrentMeta, rawDescr: string): string {
         const year = (meta.title || '').match(/(19|20)\d{2}/g)?.pop() || '';
         const medium = meta.mediumSel || '';
-        const standard = meta.standardSel || '';
+        const standard =
+            meta.standardSel === '4K' || /\b2160p\b/i.test(`${meta.title || ''}\n${rawDescr}`)
+                ? '4K'
+                : (meta.standardSel || '');
         const codec = meta.codecSel || '';
         const size = getSizeFromDescr(rawDescr);
 

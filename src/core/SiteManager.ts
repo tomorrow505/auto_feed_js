@@ -1,3 +1,4 @@
+import { getUiText } from '../ui/i18n';
 import { SiteRegistry } from './SiteRegistry';
 import { BaseEngine } from './BaseEngine';
 import $ from 'jquery';
@@ -9,13 +10,13 @@ import { RemoteDownloadService } from '../services/RemoteDownloadService';
 import { ImageHostService } from '../services/ImageHostService';
 import { UploadMetaFetchService, AutoDownloadAfterUploadService } from '../services/UploadMetaFetchService';
 import { EmbedService } from '../services/EmbedService';
-import { extractImdbId } from '../common/rules/links';
 import { ImdbAspectRatioService } from '../services/ImdbAspectRatioService';
+import { isUploadLikeUrl } from '../common/rules/pages';
 
 export class SiteManager {
     private activeEngine: BaseEngine | null = null;
-    private readonly KG_CONTINUE_KEY = 'autofeed_kg_continue';
-    private readonly KG_CONTINUE_TTL_MS = 40 * 60 * 1000;
+    private lastHandledUrl = '';
+    private spaWatcherInstalled = false;
 
     constructor() {
         this.detectSite();
@@ -34,7 +35,70 @@ export class SiteManager {
         }
     }
 
+    private installSpaWatcher() {
+        if (this.spaWatcherInstalled) return;
+        this.spaWatcherInstalled = true;
+
+        let navTimer: number | null = null;
+        const scheduleCheck = () => {
+            if (navTimer !== null) window.clearTimeout(navTimer);
+            navTimer = window.setTimeout(() => {
+                navTimer = null;
+                const current = window.location.href;
+                if (current === this.lastHandledUrl) return;
+                this.handleSpaNavigation(current).catch((err) => {
+                    console.error('[Auto-Feed] SPA navigation handler error:', err);
+                });
+            }, 350);
+        };
+
+        try {
+            const origPush = history.pushState.bind(history);
+            history.pushState = (...args: Parameters<History['pushState']>) => {
+                const ret = origPush(...args);
+                scheduleCheck();
+                return ret;
+            };
+            const origReplace = history.replaceState.bind(history);
+            history.replaceState = (...args: Parameters<History['replaceState']>) => {
+                const ret = origReplace(...args);
+                scheduleCheck();
+                return ret;
+            };
+        } catch {}
+        window.addEventListener('popstate', scheduleCheck);
+        window.addEventListener('hashchange', scheduleCheck);
+    }
+
+    private async handleSpaNavigation(currentUrl: string) {
+        this.lastHandledUrl = currentUrl;
+        this.detectSite();
+
+        try {
+            await RemoteDownloadService.tryInject();
+        } catch (e) {
+            console.error('[Auto-Feed] RemoteDownload SPA Error:', e);
+        }
+
+        if (!this.activeEngine) return;
+        const adapter = this.activeEngine;
+        const uploadLikePage = isUploadLikeUrl(currentUrl);
+        if (!uploadLikePage && adapter.isSourcePage(new URL(currentUrl))) {
+            this.injectEmbeddedUI(adapter).catch((err) => console.error('[Auto-Feed] SPA Injection Error:', err));
+            if (adapter.siteName === 'MTeam' || adapter.siteName === 'BHD') {
+                setTimeout(() => {
+                    if (window.location.href === currentUrl) {
+                        this.injectEmbeddedUI(adapter).catch(() => {});
+                        RemoteDownloadService.tryInject().catch(() => {});
+                    }
+                }, 1300);
+            }
+        }
+    }
+
     async run() {
+        this.lastHandledUrl = window.location.href;
+        this.installSpaWatcher();
         try {
             await ImdbAspectRatioService.tryHandleCurrentPage();
         } catch (e) {
@@ -81,18 +145,12 @@ export class SiteManager {
         const adapter = this.activeEngine; // Alias for legacy code mindset
         // If we just uploaded via Auto-Feed, auto-download the newly created torrent on detail pages.
         try {
-            AutoDownloadAfterUploadService.tryAutoDownload(adapter, this.isUploadLikePage(window.location.href)).catch(() => {});
+            AutoDownloadAfterUploadService.tryAutoDownload(adapter, isUploadLikeUrl(window.location.href)).catch(() => {});
         } catch {}
 
-        const uploadLikePage = this.isUploadLikePage(window.location.href);
-        if (!uploadLikePage && adapter.siteName === 'KG') {
-            try { sessionStorage.removeItem(this.KG_CONTINUE_KEY); } catch {}
-            try {
-                const { GMAdapter } = await import('../services/GMAdapter');
-                await GMAdapter.deleteValue('kg_info');
-            } catch {}
-        }
+        const uploadLikePage = isUploadLikeUrl(window.location.href);
         if (!uploadLikePage) {
+            try { await adapter.onNonUploadPage(); } catch {}
             try {
                 await StorageService.clearPendingForward();
             } catch {}
@@ -107,7 +165,7 @@ export class SiteManager {
 
         // 1. INJECT UI IMMEDIATELY (Non-blocking)
         // Source Mode: Only show on "real" detail pages (legacy parity: don't show on list/home/etc.)
-        if (this.isForwardSourcePage(adapter, window.location.href)) {
+        if (adapter.isSourcePage(new URL(window.location.href))) {
             // Embedded transfer/search UI injection on source detail pages.
             this.injectEmbeddedUI(adapter).catch(err => console.error('[Auto-Feed] Injection Error:', err));
             // Some BHD pages hydrate details after document-end; run one delayed retry.
@@ -125,56 +183,23 @@ export class SiteManager {
                 const handoffMeta = await StorageService.consumeHandoffFromCurrentUrl();
                 const markerToken = handoffMeta ? null : StorageService.consumeWindowForwardToken(adapter.siteName);
                 const markerMeta = markerToken ? await StorageService.consumeHandoff(markerToken) : null;
+                let forwardMeta: any = null;
                 if (handoffMeta || markerMeta) {
-                    const resolvedMeta = handoffMeta || markerMeta;
+                    forwardMeta = handoffMeta || markerMeta;
                     await StorageService.clearPendingForward();
-                    if (adapter.siteName === 'KG') this.markKgContinue();
-                    this.injectFillButton(adapter, resolvedMeta);
+                    adapter.onForwardReceived();
                 } else if (await StorageService.consumePendingForward(adapter.siteName)) {
-                    const cached = await StorageService.load();
-                    if (cached) {
-                        if (adapter.siteName === 'KG') this.markKgContinue();
-                        this.injectFillButton(adapter, cached);
-                    }
-                } else if (adapter.siteName === 'KG' && this.shouldContinueKg()) {
-                    const cached = await StorageService.load();
-                    if (cached) {
-                        this.injectFillButton(adapter, cached);
-                    } else {
-                        try {
-                            const { GMAdapter } = await import('../services/GMAdapter');
-                            const raw = await GMAdapter.getValue<string | null>('kg_info', null);
-                            if (raw) {
-                                const parsed = JSON.parse(raw);
-                                const legacyMeta = this.convertKgLegacyInfo(parsed);
-                                if (legacyMeta) this.injectFillButton(adapter, legacyMeta);
-                            }
-                        } catch {}
-                    }
-                } else if (adapter.siteName === 'KG') {
-                    const cached = await StorageService.load();
-                    if (cached && cached.sourceSite && cached.sourceSite !== 'KG' && (cached.torrentBase64 || cached.torrentUrl)) {
-                        this.markKgContinue();
-                        this.injectFillButton(adapter, cached);
-                    } else {
-                        try {
-                            const hasFinalTorrentInput = !!document.querySelector('form[action*="takeupload"] input[type="file"], input[type="file"][name="file"]');
-                            if (hasFinalTorrentInput) {
-                                const { GMAdapter } = await import('../services/GMAdapter');
-                                const raw = await GMAdapter.getValue<string | null>('kg_info', null);
-                                if (raw) {
-                                    const parsed = JSON.parse(raw);
-                                    const legacyMeta = this.convertKgLegacyInfo(parsed);
-                                    if (legacyMeta) {
-                                        this.markKgContinue();
-                                        this.injectFillButton(adapter, legacyMeta);
-                                    }
-                                }
-                            }
-                        } catch {}
-                    }
+                    forwardMeta = await StorageService.load();
+                    if (forwardMeta) adapter.onForwardReceived();
+                } else {
+                    forwardMeta = await adapter.recoverForwardMeta();
+                }
+                if (forwardMeta) {
+                    this.injectFillButton(adapter, forwardMeta);
                 } else if (hasToken) {
-                    this.showStatusToast('转发缓存已过期，请返回源站重新点击转发链接。');
+                    const { SettingsService } = await import('../services/SettingsService');
+                    const text = getUiText((await SettingsService.load()).uiLanguage);
+                    this.showStatusToast(text('转发缓存已过期，请返回源站重新点击转发链接。', 'The forwarding data has expired. Open the source page and forward again.'));
                 }
             }
         } catch (e) {
@@ -194,6 +219,18 @@ export class SiteManager {
             const { normalizeMeta } = await import('../common/rules/normalize');
             meta = this.cleanMeta(meta);
             meta = normalizeMeta(meta, adapter.siteName);
+            // Reuse Douban ID already fetched by PageEnhancerService (e.g. PTP/HDB) without injecting
+            // Chinese PTGen into description (so foreign->foreign forwards stay clean English).
+            if (meta.imdbId && !meta.doubanId) {
+                try {
+                    const { DoubanService } = await import('../services/DoubanService');
+                    const cached = DoubanService.getCachedByImdb(meta.imdbId);
+                    if (cached?.id) {
+                        meta.doubanId = cached.id;
+                        meta.doubanUrl = `https://movie.douban.com/subject/${cached.id}/`;
+                    }
+                } catch {}
+            }
             await StorageService.save(meta);
         } catch (e) {
             console.error('[Auto-Feed] Parse failed for embed, fallback to cached/minimal meta:', e);
@@ -230,17 +267,21 @@ export class SiteManager {
         $('#autofeed-founddata-toast').remove();
 
         let toastOpacity = 0.95;
+        let text = getUiText();
         try {
             const settings = await import('../services/SettingsService').then(m => m.SettingsService.load());
             toastOpacity = Math.min(1, Math.max(0.3, Number(settings.toastOpacity ?? 0.95)));
+            text = getUiText(settings.uiLanguage);
         } catch { }
 
         const notify = $(`<div id="autofeed-founddata-toast" style="position:fixed; bottom:10px; right:10px; z-index:99997; padding: 12px 14px; background: #4CAF50; color: white; border-radius: 5px; box-shadow: 0 2px 10px rgba(0,0,0,0.3); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; max-width: 520px; pointer-events: auto; opacity:${toastOpacity};">
-        <span style="font-size: 12px;">Found Data: <strong>${meta.title}</strong></span>
-        <button id="autofeed-fill-btn" style="background: white; color: #4CAF50; border: none; padding: 4px 8px; border-radius: 3px; cursor: pointer; font-weight: bold;">重新填充</button>
-        <button id="autofeed-close-btn" style="background: transparent; color: white; border: 1px solid white; padding: 4px 8px; border-radius: 3px; cursor: pointer;">Close</button>
+        <span style="font-size: 12px;">${text("转发数据", "Forwarding data")}: <strong class="autofeed-toast-title"></strong></span>
+        <button id="autofeed-fill-btn" style="background: white; color: #4CAF50; border: none; padding: 4px 8px; border-radius: 3px; cursor: pointer; font-weight: bold;">${text("重新填充", "Fill again")}</button>
+        <button id="autofeed-close-btn" style="background: transparent; color: white; border: 1px solid white; padding: 4px 8px; border-radius: 3px; cursor: pointer;">${text("关闭", "Close")}</button>
       </div>`);
 
+        // Titles come from another tracker's page: insert as text, never as HTML.
+        notify.find('.autofeed-toast-title').text(meta.title || '');
         $('body').append(notify);
 
         const { normalizeMeta } = await import('../common/rules/normalize');
@@ -259,14 +300,14 @@ export class SiteManager {
 
         const runFill = async (reason: string, force = false) => {
             if (fillInFlight) return;
-            if (!force && this.isTargetFillComplete(adapter.siteName)) return;
+            if (!force && adapter.isFillComplete()) return;
             fillInFlight = true;
             try {
                 console.log(`[Auto-Feed][${adapter.siteName}] Autofill attempt: ${reason}`);
                 await adapter.fill(normalized);
                 await afterFill();
-                if (this.isTargetFillComplete(adapter.siteName)) {
-                    notify.find('#autofeed-fill-btn').text('已自动填充');
+                if (adapter.isFillComplete()) {
+                    notify.find('#autofeed-fill-btn').text(text('已自动填充', 'Form filled'));
                 }
             } catch (e) {
                 console.error(`[Auto-Feed] Auto Fill Error (${reason}):`, e);
@@ -280,16 +321,16 @@ export class SiteManager {
             const ready = await this.waitForForm();
             if (ready) {
                 await runFill('initial', true);
-                this.scheduleFillRecovery(adapter, normalized, notify, runFill);
+                this.scheduleFillRecovery(adapter, normalized, notify, runFill, text('已自动填充', 'Form filled'));
             }
         } catch (e) {
             console.error('[Auto-Feed] Auto Fill Error:', e);
         }
 
         notify.find('#autofeed-fill-btn').on('click', async () => {
-            notify.find('#autofeed-fill-btn').text('Filling...');
+            notify.find('#autofeed-fill-btn').text(text('填充中...', 'Filling...'));
             await runFill('manual', true);
-            notify.find('#autofeed-fill-btn').text('Done!');
+            notify.find('#autofeed-fill-btn').text(text('已填充', 'Form filled'));
             setTimeout(() => notify.fadeOut(), 2000);
         });
 
@@ -346,111 +387,6 @@ export class SiteManager {
         };
     }
 
-    private convertKgLegacyInfo(raw: any): any | null {
-        if (!raw || typeof raw !== 'object') return null;
-        const imdbUrl = String(raw.url || '').trim();
-        return {
-            title: String(raw.name || '').trim(),
-            description: String(raw.descr || '').trim(),
-            fullMediaInfo: String(raw.full_mediainfo || '').trim(),
-            imdbUrl,
-            imdbId: extractImdbId(imdbUrl) || undefined,
-            torrentUrl: String(raw.torrent_url || '').trim(),
-            torrentBase64: String(raw.torrent_base64 || raw.torrentBase64 || '').trim(),
-            torrentFilename: String(raw.torrent_name || '').trim(),
-            torrentName: String(raw.torrent_name || '').trim(),
-            mediumSel: String(raw.medium_sel || '').trim(),
-            standardSel: String(raw.standard_sel || '').trim(),
-            audioCodecSel: String(raw.audiocodec_sel || '').trim(),
-            sourceSel: String(raw.source_sel || '').trim(),
-            sourceSite: 'KG',
-            sourceUrl: window.location.href,
-            images: []
-        };
-    }
-
-    private markKgContinue() {
-        try {
-            sessionStorage.setItem(this.KG_CONTINUE_KEY, JSON.stringify({ at: Date.now() }));
-        } catch {}
-    }
-
-    private shouldContinueKg(): boolean {
-        try {
-            const raw = sessionStorage.getItem(this.KG_CONTINUE_KEY);
-            if (!raw) return false;
-            const data = JSON.parse(raw || '{}');
-            const at = Number(data?.at || 0);
-            if (!Number.isFinite(at) || at <= 0) return false;
-            if (Date.now() - at > this.KG_CONTINUE_TTL_MS) {
-                sessionStorage.removeItem(this.KG_CONTINUE_KEY);
-                return false;
-            }
-            return true;
-        } catch {
-            return false;
-        }
-    }
-
-    private isUploadLikePage(url: string): boolean {
-        return !!url.match(/upload|offer|torrents\/create|torrents\/upload|torrent\/upload|torrents\/add|upload\.php|p_torrent\/video_upload|#\/torrent\/add|\/torrent\/add/i);
-    }
-
-    private isForwardSourcePage(adapter: BaseEngine, url: string): boolean {
-        const u = new URL(url, window.location.origin);
-        const path = u.pathname || '';
-        const qs = u.search || '';
-
-        // TTG legacy detail path: /t/{id}
-        if (adapter.siteName === 'TTG') {
-            return /\/t\/\d+(?:\/|$)/i.test(path) || (this.isExactPage(path, 'details.php') && /id=\d+/i.test(qs));
-        }
-        // PTP: only when a specific torrent is targeted (torrentid present).
-        if (adapter.siteName === 'PTP') {
-            return this.isExactPage(path, 'torrents.php') && (/torrentid=\d+/i.test(qs) || /id=\d+/i.test(qs));
-        }
-        // SC group pages commonly omit torrentid; use the first/selected torrent row like legacy.
-        if (adapter.siteName === 'SC') {
-            return this.isExactPage(path, 'torrents.php') && /id=\d+/i.test(qs);
-        }
-        // Gazelle movie/music details (GPW/RED/OPS/DIC/etc): torrents.php?id=...&torrentid=...
-        if (['GPW', 'RED', 'OPS', 'DIC'].includes(adapter.siteName)) {
-            return this.isExactPage(path, 'torrents.php') && /torrentid=\d+/i.test(qs);
-        }
-        if (adapter.siteName === 'HDT') {
-            return (this.isExactPage(path, 'torrents.php') || this.isExactPage(path, 'details.php')) && /id=\d+/i.test(qs);
-        }
-        // HDB / CHDBits: details.php?id=...
-        if (adapter.siteName === 'HDB' || adapter.siteName === 'CHDBits') {
-            return this.isExactPage(path, 'details.php') && /id=\d+/i.test(qs);
-        }
-        // OpenCD source detail pages (new + old layouts)
-        if (adapter.siteName === 'OpenCD') {
-            return this.isExactPage(path, 'details.php') && /id=\d+/i.test(qs);
-        }
-        // KG has both torrent details and request details; avoid matching userdetails.php.
-        if (adapter.siteName === 'KG') {
-            return (this.isExactPage(path, 'details.php') || this.isExactPage(path, 'reqdetails.php')) && /id=\d+/i.test(qs);
-        }
-        // BHD details can be on classic torrent page or library title route.
-        if (adapter.siteName === 'BHD') {
-            return /\/torrents\/.+/i.test(path) || /\/library\/title\/.+/i.test(path);
-        }
-        // Default fallback
-        return (
-            this.isExactPage(path, 'details.php') ||
-            this.isExactPage(path, 'detail.php') ||
-            /\/(?:threads|topics)(?:\/|$)/i.test(path) ||
-            /\/torrents\/\d+(?:\/|$)/i.test(path) ||
-            /\/detail\/\d+(?:\/|$)/i.test(path) ||
-            /\/detail\//i.test(path)
-        );
-    }
-
-    private isExactPage(path: string, pageName: string): boolean {
-        return (path || '').split('/').pop()?.toLowerCase() === pageName.toLowerCase();
-    }
-
     private async waitForForm(): Promise<boolean> {
         const selectors = [
             'input[name="name"]',
@@ -465,6 +401,10 @@ export class SiteManager {
             'input#catalogue_number',
             'input#cataloguenumber',
             'textarea[name="release_desc"]',
+            'input#scenename',
+            'input#autofill',
+            'input#title_eng',
+            'input#title_chs',
             'textarea#album_desc',
             'input[name="infosite"]',
             'input#ename',
@@ -474,10 +414,19 @@ export class SiteManager {
             'select[name="browsecat"]',
             'input[name="torrentfile"]',
             'input[type="file"]#torrent',
+            'input[type="file"]#torrent_file',
+            'input#file_name',
+            'textarea#media_info',
+            'input#artist_0',
+            'input#resource_name',
             'input[name="torrent"]',
             'input[name="file"]',
             'input[type="file"][name*="file"]',
-            '#torrent-input'
+            '#torrent-input',
+            '#form_item_title',
+            '#torrent-title',
+            '#bigname',
+            '#filename'
         ];
 
         for (let i = 0; i < 30; i++) {
@@ -491,15 +440,16 @@ export class SiteManager {
         adapter: BaseEngine,
         meta: any,
         notify: JQuery<HTMLElement>,
-        runFill: (reason: string, force?: boolean) => Promise<void>
+        runFill: (reason: string, force?: boolean) => Promise<void>,
+        filledLabel: string
     ) {
         const retryDelays = [400, 1200, 2600, 4500, 7000, 10000];
         retryDelays.forEach((ms) => {
             window.setTimeout(() => {
-                if (!this.isTargetFillComplete(adapter.siteName)) {
+                if (!adapter.isFillComplete()) {
                     runFill(`retry-${ms}`).catch(() => {});
                 } else if (notify.find('#autofeed-fill-btn').length) {
-                    notify.find('#autofeed-fill-btn').text('已自动填充');
+                    notify.find('#autofeed-fill-btn').text(filledLabel);
                 }
             }, ms);
         });
@@ -507,7 +457,7 @@ export class SiteManager {
         if (document.readyState !== 'complete') {
             window.addEventListener('load', () => {
                 window.setTimeout(() => {
-                    if (!this.isTargetFillComplete(adapter.siteName)) {
+                    if (!adapter.isFillComplete()) {
                         runFill('window-load').catch(() => {});
                     }
                 }, 450);
@@ -519,56 +469,16 @@ export class SiteManager {
 
         let queued = 0;
         const observer = new MutationObserverCtor(() => {
-            if (this.isTargetFillComplete(adapter.siteName)) return;
+            if (adapter.isFillComplete()) return;
             window.clearTimeout(queued);
             queued = window.setTimeout(() => {
-                if (!this.isTargetFillComplete(adapter.siteName)) {
+                if (!adapter.isFillComplete()) {
                     runFill('mutation').catch(() => {});
                 }
             }, 280);
         });
         observer.observe(document.documentElement || document.body, { childList: true, subtree: true });
         window.setTimeout(() => observer.disconnect(), 15000);
-    }
-
-    private readFieldValue(selectors: string[]): string {
-        for (const selector of selectors) {
-            const el = document.querySelector(selector) as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null;
-            if (!el) continue;
-            const value = (el.value || '').trim();
-            if (value) return value;
-        }
-        return '';
-    }
-
-    private isTargetFillComplete(siteName: string): boolean {
-        const name = this.readFieldValue(['input[name="name"]', '#name', 'input[name="title"]', '#title']);
-        const descr = this.readFieldValue(['textarea[name="descr"]', '#descr', 'textarea[name="description"]']);
-        const releaseDesc = this.readFieldValue(['textarea[name="release_desc"]', '#release_desc', 'textarea[name="info"]', '#info']);
-
-        if (siteName === 'PTP') {
-            const source = this.readFieldValue(['#source', 'select[name="source"]']);
-            return !!name && releaseDesc.length > 60 && !!source;
-        }
-        if (siteName === 'SC') {
-            const catalogue = this.readFieldValue(['#catalogue_number', '#cataloguenumber', 'input[name="catalogue_number"]', 'input[name="cataloguenumber"]']);
-            const title = this.readFieldValue(['#title', 'input[name="title"]']);
-            const albumDesc = this.readFieldValue(['#album_desc', 'textarea[name="album_desc"]']);
-            return (!!catalogue || !!title) && (releaseDesc.length > 40 || albumDesc.length > 40);
-        }
-        if (siteName === 'TJUPT') {
-            const browsecat = this.readFieldValue(['select[name="browsecat"]', '#browsecat']);
-            const ename = this.readFieldValue(['#ename', 'input[name="ename"]']);
-            const cname = this.readFieldValue(['#cname', 'input[name="cname"]']);
-            const external = this.readFieldValue(['#external_url', 'input[name="external_url"]']);
-            return !!browsecat && (!!ename || !!cname) && (!!external || descr.length > 40);
-        }
-        if (siteName === 'HDT') {
-            const filename = this.readFieldValue(['input[name="filename"]']);
-            const infosite = this.readFieldValue(['input[name="infosite"]']);
-            return !!filename && !!infosite && releaseDesc.length > 60;
-        }
-        return !!name && (descr.length > 30 || releaseDesc.length > 30);
     }
 
     private applyDefaultAnonymousOnce(enable: boolean): { applied: boolean; verified: boolean } {
@@ -691,10 +601,10 @@ export class SiteManager {
             // Label-driven anonymity toggles (Unit3D and some modern forms).
             // Legacy parity: match by visible label text and click it if needed.
             try {
-                const patterns = [/匿名上传/i, /Anonymous\\s*Upload/i, /^Anonymous$/i];
+                const patterns = [/匿名上传/i, /Anonymous\s*Upload/i, /^Anonymous$/i];
                 const labels = Array.from(document.querySelectorAll('label')) as HTMLLabelElement[];
                 for (const lab of labels) {
-                    const text = (lab.textContent || '').replace(/\\s+/g, ' ').trim();
+                    const text = (lab.textContent || '').replace(/\s+/g, ' ').trim();
                     if (!text) continue;
                     if (!patterns.some((re) => re.test(text))) continue;
 

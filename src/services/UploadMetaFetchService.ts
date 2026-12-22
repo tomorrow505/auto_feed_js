@@ -1,13 +1,17 @@
+import { getUiText } from '../ui/i18n';
 import $ from 'jquery';
 import { BaseEngine } from '../core/BaseEngine';
 import { SettingsService } from './SettingsService';
-import { PtgenService, PtgenApplyFlags } from './PtgenService';
+import { PtgenService, PtgenApplyFlags, PtgenFetchResult, hasPtgenBlock, stripLeadingPtgenBlock } from './PtgenService';
 import { GMAdapter } from './GMAdapter';
-import { StorageService } from './StorageService';
 import { TorrentService } from './TorrentService';
 import { TorrentMeta } from '../types/TorrentMeta';
 import { isChineseNexusSite } from './SiteCatalogService';
 import { extractDoubanId, extractImdbId } from '../common/rules/links';
+import { getSourceSelFromDescr } from '../common/rules/helpers';
+import { dispatchFormEvents } from '../common/dom/form';
+import { resolveNexusProfileValues } from '../common/rules/nexusProfile';
+import { setCmctDescrValue } from '../trackers/nexus/CMCT';
 
 export class UploadMetaFetchService {
     static async tryInject(adapter: BaseEngine) {
@@ -16,25 +20,28 @@ export class UploadMetaFetchService {
 
         const $descr = $('textarea[name="descr"], textarea[name="description"], #descr, #description').first();
         if (!$descr.length) return;
+        const text = getUiText((await SettingsService.load()).uiLanguage);
+        const isCmct = adapter.siteName === 'CMCT';
 
         const bar = $(`
-            <div id="autofeed-upload-fetch" style="margin: 6px 0; display: inline-flex; gap: 8px; align-items: center;">
-                <button style="background: #2c3e50; color: #fff; border: none; padding: 4px 8px; border-radius: 3px; cursor: pointer; font-size: 12px;">点击获取</button>
-                <span style="font-size: 12px; color: #666;">(外站豆瓣/ptgen)</span>
+            <div id="autofeed-upload-fetch" style="margin: 6px 0; display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                <button type="button" style="background: #2c3e50; color: #fff; border: none; padding: 4px 8px; border-radius: 3px; cursor: pointer; font-size: 12px;">${text("点击获取", "Fetch metadata")}</button>
+                <span style="font-size: 12px; color: #666;">${text("(外站豆瓣/ptgen)", "(Douban / PTGen metadata)")}</span>
             </div>
         `);
 
-        // Apply options (legacy parity: users often want "只填空/不要插入简介/只要地区" etc.)
+        // Apply options (legacy parity: users often want "只填空/不要插入简介/只要地区" etc.).
+        // On CMCT, `#descr` is `附加信息` (CMCT renders Douban info automatically from `#url`), so default `简介` off there.
         const optWrap = $(`
             <span style="display:inline-flex; gap:8px; align-items:center; margin-left: 6px; font-size: 12px; color: #444;">
                 <label style="display:inline-flex; gap:4px; align-items:center; cursor:pointer;">
-                    <input type="checkbox" data-k="mergeDescription" checked />简介
+                    <input type="checkbox" data-k="mergeDescription" ${isCmct ? '' : 'checked'} />${text("简介", "Description")}
                 </label>
                 <label style="display:inline-flex; gap:4px; align-items:center; cursor:pointer;">
-                    <input type="checkbox" data-k="updateSubtitle" checked />副标题
+                    <input type="checkbox" data-k="updateSubtitle" checked />${text("副标题", "Subtitle")}
                 </label>
                 <label style="display:inline-flex; gap:4px; align-items:center; cursor:pointer;">
-                    <input type="checkbox" data-k="updateRegion" checked />地区
+                    <input type="checkbox" data-k="updateRegion" checked />${text("地区", "Region")}
                 </label>
                 <label style="display:inline-flex; gap:4px; align-items:center; cursor:pointer;">
                     <input type="checkbox" data-k="updateIds" checked />ID
@@ -45,17 +52,17 @@ export class UploadMetaFetchService {
 
         const btn = bar.find('button');
         btn.on('click', async () => {
-            btn.text('获取中...');
+            btn.text(text("获取中...", "Fetching..."));
             btn.prop('disabled', true);
             try {
                 const settings = await SettingsService.load();
-                const base = ({
+                const base: TorrentMeta = {
                     title: '',
                     description: '',
                     sourceSite: adapter.siteName,
                     sourceUrl: window.location.href,
                     images: []
-                } as TorrentMeta);
+                };
 
                 const merged = this.applyInputs(base);
                 const flags: PtgenApplyFlags = {};
@@ -67,54 +74,293 @@ export class UploadMetaFetchService {
                     });
                 } catch {}
 
-                const updated = await PtgenService.applyPtgen(merged, {
+                const result = await PtgenService.fetchPtgen(merged, {
                     imdbToDoubanMethod: settings.imdbToDoubanMethod || 0,
                     ptgenApi: settings.ptgenApi ?? 3,
                     doubanCookie: settings.doubanCookie || undefined
-                }, flags);
-                const changed =
-                    (updated.description || '') !== (merged.description || '') ||
-                    (updated.subtitle || '') !== (merged.subtitle || '') ||
-                    (updated.sourceSel || '') !== (merged.sourceSel || '') ||
-                    (updated.doubanId || '') !== (merged.doubanId || '') ||
-                    (updated.imdbId || '') !== (merged.imdbId || '');
-                if (!changed) {
+                });
+                if (!result || !result.format) {
                     throw new Error('No external meta fetched (missing IDs/blocked provider)');
                 }
-                await StorageService.save(updated);
-                const { normalizeMeta } = await import('../common/rules/normalize');
-                const normalized = normalizeMeta(updated, adapter.siteName);
-                await adapter.fill(normalized);
-                btn.text('已更新');
+
+                // Surgically apply ONLY the checked PTGen fields without re-running full `adapter.fill()`
+                // (which would wipe already-filled category/medium/codec/audio/resolution selects).
+                const appliedCount = this.applyPtgenToForm(adapter, merged, result, flags);
+                if (appliedCount === 0) {
+                    throw new Error('No target fields updated');
+                }
+                btn.text(text("已更新", "Metadata updated"));
             } catch (err) {
                 console.error('[Auto-Feed] Upload fetch error:', err);
-                btn.text('未获取到');
+                btn.text(text("未获取到", "No metadata found"));
             } finally {
                 setTimeout(() => {
                     btn.prop('disabled', false);
-                    btn.text('点击获取');
+                    btn.text(text("点击获取", "Fetch metadata"));
                 }, 1500);
             }
         });
 
-        $descr.before(bar);
+        const editorWrap = $descr.closest('.bbcode-editor');
+        if (editorWrap.length) {
+            editorWrap.before(bar);
+        } else {
+            $descr.before(bar);
+        }
         document.body.dataset.autofeedUploadFetch = '1';
+    }
+
+    private static readActiveDescr(descrEl: HTMLTextAreaElement | null): string {
+        if (!descrEl) return '';
+        try {
+            const pageWin = (typeof (globalThis as any).unsafeWindow !== 'undefined'
+                ? (globalThis as any).unsafeWindow
+                : window) as any;
+            const inst =
+                pageWin?.sceditor?.instance?.(descrEl) ||
+                (pageWin?.jQuery && pageWin.jQuery(descrEl)?.sceditor?.('instance')) ||
+                ((window as any).sceditor?.instance?.(descrEl));
+            if (inst && typeof inst.val === 'function') {
+                return String(inst.val() || '');
+            }
+        } catch {}
+        return descrEl.value || '';
+    }
+
+    private static applyPtgenToForm(
+        adapter: BaseEngine,
+        merged: TorrentMeta,
+        result: PtgenFetchResult,
+        flags: PtgenApplyFlags
+    ): number {
+        const siteName = adapter.siteName;
+        const config = adapter.getConfig();
+        let changes = 0;
+
+        const imdbId = extractImdbId(result.format) || merged.imdbId || '';
+        const imdbUrl = imdbId ? `https://www.imdb.com/title/${imdbId}/` : (merged.imdbUrl || '');
+        const doubanId = result.doubanId || extractDoubanId(result.format) || merged.doubanId || '';
+        const doubanUrl = doubanId ? `https://movie.douban.com/subject/${doubanId}/` : (merged.doubanUrl || '');
+
+        // 1. IDs (IMDb / Douban / PT-Gen URL)
+        if (flags.updateIds !== false) {
+            if (siteName === 'CMCT') {
+                const preferred = doubanUrl || imdbUrl;
+                if (preferred) {
+                    const urlInputs = Array.from(document.querySelectorAll('input[name="url"], input#url')) as HTMLInputElement[];
+                    urlInputs.forEach((input) => {
+                        input.value = preferred;
+                        dispatchFormEvents(input);
+                        changes += 1;
+                    });
+                }
+            } else {
+                const imdbSel =
+                    config.selectors?.imdbInput ||
+                    'input[name="imdb_id"], input[name="imdbid"], input[name="imdb"], input[name="imdb_url"], input[name="imdburl"], input[name="pt_gen[imdb][link]"], input[name="url"][type="text"], input[name="url"][type="url"]';
+                if (imdbUrl || imdbId) {
+                    document.querySelectorAll(imdbSel).forEach((node) => {
+                        const input = node as HTMLInputElement;
+                        const nm = (input.getAttribute('name') || '').toLowerCase();
+                        input.value = nm === 'imdb_id' || nm === 'imdbid' ? (imdbId || imdbUrl) : (imdbUrl || imdbId);
+                        dispatchFormEvents(input);
+                        changes += 1;
+                    });
+                }
+                const doubanSel =
+                    config.selectors?.doubanInput ||
+                    'input[name="douban"], input[name="douban_id"], input[name="doubanid"], input[name="douban_url"], input[name="dburl"], input[name="url_douban"], input[name="durl"], input[name="pt_gen[douban][link]"]';
+                const preferNumeric = ['TTG', 'HDDolby', 'BTSchool'].includes(siteName);
+                if (doubanUrl || doubanId) {
+                    document.querySelectorAll(doubanSel).forEach((node) => {
+                        const input = node as HTMLInputElement;
+                        const nm = (input.getAttribute('name') || '').toLowerCase();
+                        input.value =
+                            nm === 'doubanid' || (preferNumeric && nm.includes('douban') && nm.includes('id'))
+                                ? (doubanId || doubanUrl)
+                                : (doubanUrl || doubanId);
+                        dispatchFormEvents(input);
+                        changes += 1;
+                    });
+                }
+                const ptGenVal = doubanUrl || imdbUrl;
+                if (ptGenVal) {
+                    document.querySelectorAll('input[name="pt_gen"]').forEach((node) => {
+                        const input = node as HTMLInputElement;
+                        input.value = ptGenVal;
+                        dispatchFormEvents(input);
+                        changes += 1;
+                    });
+                }
+            }
+        }
+
+        // 2. Subtitle (`small_descr`)
+        if (flags.updateSubtitle !== false) {
+            let subtitle = PtgenService.extractSubtitle(result.format, merged.title || '');
+            if (subtitle) {
+                if (siteName === 'CMCT') {
+                    subtitle = subtitle.replace(/【/g, '[').replace(/】/g, ']');
+                }
+                const subSel =
+                    config.selectors?.smallDescrInput ||
+                    'input[name="small_descr"], input[name="small_desc"], input[name="subhead"]';
+                const subInput = document.querySelector(subSel) as HTMLInputElement | null;
+                if (subInput) {
+                    subInput.value = subtitle;
+                    dispatchFormEvents(subInput);
+                    changes += 1;
+                }
+            }
+        }
+
+        // 3. Region (`source_sel` / PTer `team_sel` / profile `source`)
+        if (flags.updateRegion !== false) {
+            const region = getSourceSelFromDescr(result.format);
+            if (region) {
+                if (this.applyRegionSelectOnly(siteName, config, region, result.format)) {
+                    changes += 1;
+                }
+            }
+        }
+
+        // 4. Description (`#descr` — deduplicating any existing leading PTGen block, and syncing SCEditor)
+        if (flags.mergeDescription !== false) {
+            const descrSel = config.selectors?.descrInput || 'textarea[name="descr"], textarea[name="description"], #descr, #description';
+            const descrEl = document.querySelector(descrSel) as HTMLTextAreaElement | null;
+            if (descrEl) {
+                const cur = this.readActiveDescr(descrEl).trim();
+                const rest = hasPtgenBlock(cur) ? stripLeadingPtgenBlock(cur) : cur;
+                const nextDescr = rest ? `${result.format}\n\n${rest}` : result.format;
+                if (siteName === 'CMCT') {
+                    setCmctDescrValue(nextDescr);
+                } else {
+                    descrEl.value = nextDescr;
+                    dispatchFormEvents(descrEl);
+                }
+                changes += 1;
+            }
+        }
+
+        // 5. Standalone cover input on non-CMCT sites (CMCT auto-fetches Douban poster when left blank)
+        if (siteName !== 'CMCT' && result.poster) {
+            const coverEl = document.querySelector('input[name="tr_cover_url"], input[name="cover"]') as HTMLInputElement | null;
+            if (coverEl && !coverEl.value.trim()) {
+                coverEl.value = result.poster;
+                dispatchFormEvents(coverEl);
+                changes += 1;
+            }
+        }
+
+        return changes;
+    }
+
+    private static applyRegionSelectOnly(siteName: string, config: ReturnType<BaseEngine['getConfig']>, region: string, format: string): boolean {
+        const setSelect = (sel: HTMLSelectElement | null, val: string): boolean => {
+            if (!sel) return false;
+            const opt = Array.from(sel.options).find((o) => o.value === val);
+            if (!opt) return false;
+            sel.value = opt.value;
+            dispatchFormEvents(sel);
+            return true;
+        };
+
+        if (siteName === 'CMCT') {
+            let normalizedRegion = region;
+            if (normalizedRegion === '港台') normalizedRegion = /台湾|臺灣/.test(format) ? '台湾' : '香港';
+            else if (normalizedRegion === '日韩') normalizedRegion = /日本/.test(format) ? '日本' : '韩国';
+            const sourceDict: Record<string, number> = { 欧美: 4, 大陆: 1, 香港: 2, 台湾: 3, 日本: 5, 韩国: 6, 印度: 7, 泰国: 9 };
+            let val = sourceDict[normalizedRegion] ?? 99;
+            if (/◎(地.{0,10}?区|国.{0,10}?家|产.{0,10}?地|◎產.{0,5}?地).*(俄罗斯|苏联)/i.test(format)) val = 8;
+            return setSelect(document.querySelector('select[name="source_sel"], #source_sel') as HTMLSelectElement | null, String(val));
+        }
+
+        if (siteName === 'PTer') {
+            const teamDict: Record<string, number> = { 欧美: 4, 大陆: 1, 香港: 2, 台湾: 3, 日本: 6, 韩国: 5, 印度: 7 };
+            const val = teamDict[region] ?? 8;
+            const sel =
+                (document.querySelector('select[name="team_sel"]') as HTMLSelectElement | null) ||
+                (document.querySelector('select[name="team"]') as HTMLSelectElement | null);
+            return setSelect(sel, String(val));
+        }
+
+        if (config.nexusProfile?.source) {
+            const items = resolveNexusProfileValues(
+                { sourceSel: region, description: format },
+                { source: config.nexusProfile.source }
+            );
+            for (const item of items) {
+                const sel =
+                    (document.querySelector(`select[name="${item.selector}"]`) as HTMLSelectElement | null) ||
+                    (document.querySelector(`select[name^="${item.selector}"]`) as HTMLSelectElement | null);
+                if (!sel) continue;
+                if (typeof item.value === 'string') {
+                    if (setSelect(sel, item.value)) return true;
+                } else {
+                    const opt = sel.options[item.value.index];
+                    if (opt) {
+                        sel.selectedIndex = item.value.index;
+                        opt.selected = true;
+                        dispatchFormEvents(sel);
+                        return true;
+                    }
+                }
+            }
+        }
+
+        const regionMap: Record<string, RegExp[]> = {
+            大陆: [/大陆|内地|中国|Mainland|China/i],
+            香港: [/香港|HK|Hong/i],
+            台湾: [/台湾|台灣|TW|Taiwan/i],
+            港台: [/港台|香港|台湾/i],
+            欧美: [/欧美|歐美|美国|英国|West|Europe|US/i],
+            日本: [/日本|JP|Japan/i],
+            韩国: [/韩国|韓國|KR|Korea/i],
+            日韩: [/日韩|日本|韩国/i],
+            印度: [/印度|India/i],
+            泰国: [/泰国|Thailand/i]
+        };
+        const patterns = regionMap[region];
+        if (!patterns) return false;
+
+        const candidates = [
+            document.querySelector('select[name="source_sel"]'),
+            document.querySelector('select[name="source_sel[4]"]'),
+            document.querySelector('select[name="area"]')
+        ].filter(Boolean) as HTMLSelectElement[];
+
+        for (const sel of candidates) {
+            const allText = Array.from(sel.options).map((o) => o.textContent || '').join(' ');
+            if (!/欧美|大陆|香港|台湾|日本|韩国|Mainland|West/i.test(allText)) continue;
+            const hit = Array.from(sel.options).find((o) => patterns.some((re) => re.test(o.textContent || '')));
+            if (hit) {
+                sel.value = hit.value;
+                dispatchFormEvents(sel);
+                return true;
+            }
+        }
+        return false;
     }
 
     private static applyInputs(meta: TorrentMeta): TorrentMeta {
         const next = { ...meta };
         const rawInputs = Array.from(document.querySelectorAll('input')) as HTMLInputElement[];
         const rawTextareas = Array.from(document.querySelectorAll('textarea')) as HTMLTextAreaElement[];
-        const currentDescr =
-            (document.querySelector('textarea[name="descr"]') as HTMLTextAreaElement | null)?.value ||
-            (document.querySelector('textarea[name="description"]') as HTMLTextAreaElement | null)?.value ||
-            (document.getElementById('descr') as HTMLTextAreaElement | null)?.value ||
-            (document.getElementById('description') as HTMLTextAreaElement | null)?.value ||
-            '';
+        const titleInput = document.querySelector('input[name="name"], #name') as HTMLInputElement | null;
+        if (titleInput?.value?.trim()) {
+            next.title = titleInput.value.trim();
+        }
+        const descrEl =
+            (document.querySelector('textarea[name="descr"]') as HTMLTextAreaElement | null) ||
+            (document.querySelector('textarea[name="description"]') as HTMLTextAreaElement | null) ||
+            (document.getElementById('descr') as HTMLTextAreaElement | null) ||
+            (document.getElementById('description') as HTMLTextAreaElement | null);
+        const currentDescr = this.readActiveDescr(descrEl);
         const values = [
             ...rawInputs.map((input) => input.value || ''),
             // Legacy parity: users often paste IMDb/Douban links into the description textarea.
-            ...rawTextareas.map((ta) => ta.value || '')
+            ...rawTextareas.map((ta) => ta.value || ''),
+            currentDescr
         ].filter(Boolean);
 
         if (currentDescr.trim()) {
@@ -203,6 +449,7 @@ export class AutoDownloadAfterUploadService {
 
     static async tryAutoDownload(adapter: BaseEngine, isUploadLikePage: boolean) {
         const settings = await SettingsService.load();
+        const text = getUiText(settings.uiLanguage);
         if (!settings.autoDownloadAfterUpload) return;
         if (isUploadLikePage) return;
 
@@ -257,12 +504,12 @@ export class AutoDownloadAfterUploadService {
         try {
             await this.downloadTorrent(downloadUrl, filename);
             await GMAdapter.deleteValue(this.KEY);
-            this.toast('已自动下载种子', 'ok');
+            this.toast(text("已自动下载种子", "Torrent file downloaded"), 'ok');
         } catch (e) {
             pending.tries = tries + 1;
             pending.lastTriedAt = now;
             await GMAdapter.setValue(this.KEY, JSON.stringify(pending));
-            this.toast('自动下载失败（稍后可刷新重试）', 'err');
+            this.toast(text("自动下载失败（稍后可刷新重试）", "Torrent download failed. Refresh the page to try again."), 'err');
         }
     }
 

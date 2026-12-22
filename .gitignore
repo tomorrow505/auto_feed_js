@@ -17,6 +17,9 @@ node_modules/
 .vite/
 dist/.DS_Store
 
+# Pinned upstream legacy script (npm run legacy:fetch)
+.legacy/
+
 # Local-only reference / build outputs (avoid conflicts between legacy and refactor branches)
 auto_feed.user.js
 dist/
@@ -33,3 +36,4 @@ legacy_extract/out/
 archive/
 legacy_extract/
 agent.md
+.code-review-graph/

@@ -4,8 +4,9 @@ import { TorrentMeta } from '../types/TorrentMeta';
 import { htmlToBBCode } from '../utils/htmlToBBCode';
 import { extractImdbId } from '../common/rules/links';
 import { getMediainfoPictureFromDescr } from '../common/rules/media';
-import { setAllFormValues, setFirstFormValue } from '../common/dom/form';
+import { setAllFormValues, setFirstFormValue, readFieldValue } from '../common/dom/form';
 import { GMAdapter } from '../services/GMAdapter';
+import { hasIdQuery, hrefHasTorrentId, isPage } from '../common/rules/pages';
 
 function getScTorrentId(currentUrl: string): string {
     try {
@@ -28,7 +29,7 @@ function getScTorrentBox(torrentId: string): JQuery<HTMLElement> {
     if (torrentId) {
         const exact = $(`#torrent${torrentId}, #torrent_${torrentId}, #torrent_detail_${torrentId}`).first();
         if (exact.length) return exact as JQuery<HTMLElement>;
-        const byLink = $(`a[href*="torrentid=${torrentId}"], a[href*="download&id=${torrentId}"], a[href*="download.php?id=${torrentId}"]`).first().closest('tr');
+        const byLink = $(`a[href*="torrentid=${torrentId}"], a[href*="download&id=${torrentId}"], a[href*="download.php?id=${torrentId}"]`).filter((_, a) => hrefHasTorrentId(a.getAttribute('href'), torrentId)).first().closest('tr');
         if (byLink.length) return byLink as JQuery<HTMLElement>;
     }
     const withDownload = $('#torrent_details tr, table.torrent_table tr').filter((_, el) => {
@@ -73,6 +74,19 @@ async function populateScFromImdb(imdbId: string, meta: TorrentMeta) {
 }
 
 export class SCEngine extends GazelleEngine {
+    // SC group pages commonly omit torrentid; the first/selected torrent row is used like legacy.
+    isSourcePage(url: URL): boolean {
+        return isPage(url, 'torrents.php') && hasIdQuery(url);
+    }
+
+    isFillComplete(): boolean {
+        const catalogue = readFieldValue(['#catalogue_number', '#cataloguenumber', 'input[name="catalogue_number"]', 'input[name="cataloguenumber"]']);
+        const title = readFieldValue(['#title', 'input[name="title"]']);
+        const albumDesc = readFieldValue(['#album_desc', 'textarea[name="album_desc"]']);
+        const releaseDesc = readFieldValue(['textarea[name="release_desc"]', '#release_desc', 'textarea[name="info"]', '#info']);
+        return (!!catalogue || !!title) && (releaseDesc.length > 40 || albumDesc.length > 40);
+    }
+
     async parse(): Promise<TorrentMeta> {
         const meta = await super.parse();
         const torrentId = getScTorrentId(this.currentUrl);
@@ -110,8 +124,8 @@ export class SCEngine extends GazelleEngine {
             if (name) meta.title = name;
 
             const download =
-                row.find(`a[href*="download&id=${torrentId}"], a[href*="download.php?id=${torrentId}"], a[href*="download.php"][href*="${torrentId}"], a[href*="action=download"][href*="${torrentId}"]`).first().attr('href') ||
-                $(`a[href*="download&id=${torrentId}"], a[href*="download.php?id=${torrentId}"], a[href*="download.php"][href*="${torrentId}"], a[href*="action=download"][href*="${torrentId}"]`).first().attr('href') ||
+                row.find(`a[href*="download&id=${torrentId}"], a[href*="download.php?id=${torrentId}"], a[href*="download.php"][href*="${torrentId}"], a[href*="action=download"][href*="${torrentId}"]`).filter((_, a) => hrefHasTorrentId(a.getAttribute('href'), torrentId)).first().attr('href') ||
+                $(`a[href*="download&id=${torrentId}"], a[href*="download.php?id=${torrentId}"], a[href*="download.php"][href*="${torrentId}"], a[href*="action=download"][href*="${torrentId}"]`).filter((_, a) => hrefHasTorrentId(a.getAttribute('href'), torrentId)).first().attr('href') ||
                 '';
             if (download) {
                 meta.torrentUrl = new URL(download, this.currentUrl).href;
@@ -136,6 +150,13 @@ export class SCEngine extends GazelleEngine {
         await populateScFromImdb(imdbId, meta);
 
         setAllFormValues('#media, select[name="media"]', normalizeMediaValue(meta));
+        if (meta.mediumSel === 'Remux' || /remux/i.test(meta.title || '')) {
+            const remuxCb = document.querySelector('#remux, input[name="remux"]') as HTMLInputElement | null;
+            if (remuxCb && !remuxCb.checked) {
+                remuxCb.checked = true;
+                remuxCb.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        }
         const info = getMediainfoPictureFromDescr(`${meta.fullMediaInfo || ''}\n${meta.description || ''}`, { mediumSel: meta.mediumSel });
         const screenshotTags = (info.picInfo || '')
             .match(/(\[url=.*?\])?\[img\].*?\[\/img\](\[\/url\])?/gi)
@@ -155,7 +176,6 @@ export class SCEngine extends GazelleEngine {
         };
         applyScFields(true);
         [300, 900, 1800, 3500].forEach((ms) => window.setTimeout(() => applyScFields(false), ms));
-
 
         try {
             const { TorrentService } = await import('../services/TorrentService');

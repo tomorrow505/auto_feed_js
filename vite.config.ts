@@ -29,11 +29,14 @@ const isConcreteDomain = (host: string): boolean =>
     !host.endsWith('.') &&
     !host.includes('*');
 
+const stripWww = (host: string): string => host.replace(/^www\./i, '');
+
 const siteMatches = Array.from(new Set(
     [...NexusSites, ...GazelleSites, ...Unit3DSites, ...SpecialSites]
         .flatMap((site) => [site.baseUrl, site.mirrorUrl, ...(site.keywords || [])])
         .map(toHost)
         .filter(isConcreteDomain)
+        .map(stripWww)
         .flatMap((host) => [`*://${host}/*`, `*://*.${host}/*`])
 ));
 
@@ -64,6 +67,9 @@ try {
 } catch { }
 
 export default defineConfig({
+    define: {
+        __AUTOFEED_VERSION__: JSON.stringify(localUserscriptVersion || pkg.version)
+    },
     plugins: [
         preact(),
         // Dev-only: keep a stable local install URL for Tampermonkey.
@@ -97,9 +103,9 @@ export default defineConfig({
                     en: 'A refactored version of the original Auto-Feed by tomorrow505. Supports cross-site torrent forwarding, automatic form filling, media information and image handling, quick search, and remote pushing.'
                 },
                 author: 'tomorrow505, Gawain',
-                license: 'GPL-3.0 License',
-                homepageURL: 'https://github.com/tomorrow505/auto_feed_js/tree/dev',
-                supportURL: 'https://greasyfork.org/zh-CN/scripts/424132-auto-feed/feedback',
+                license: 'GPL-3.0-or-later',
+                homepageURL: 'https://github.com/Gawain12/auto_feed_js/tree/refactor-dev',
+                supportURL: 'https://greasyfork.org/en/scripts/595185/feedback',
                 // For local development you can override with:
                 // AUTOFEED_USERSCRIPT_URL=http://127.0.0.1:5174/auto-feed.user.js
                 downloadURL: userscriptSelfUrl,

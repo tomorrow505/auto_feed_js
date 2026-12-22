@@ -14,7 +14,7 @@ export function getMediumSel(text: string, title?: string): string {
         result = 'Remux';
     } else if (result.match(/(Blu-ray|.MPLS|Bluray原盘)/i) && !result.match(/Encode/i)) {
         result = 'Blu-ray';
-    } else if (result.match(/(UHD|UltraHD)/i) && !result.match(/Encode/i)) {
+    } else if (result.match(/(UHD|UltraHD)/i) && !result.match(/Encode|BDRIP|webrip|BluRay/i) && !result.match(/(x|H).?(264|265)/i)) {
         result = 'UHD';
     } else if (result.match(/(Encode|BDRIP|webrip|BluRay)/i) || result.match(/(x|H).?(264|265)/i)) {
         result = 'Encode';
@@ -114,18 +114,18 @@ export function getStandardSel(text: string): string {
     let result = text;
     if (result.match(/(4320p|8k)/i)) {
         result = '8K';
-    } else if (result.match(/(1080p|2K)/i)) {
-        result = '1080p';
-    } else if (result.match(/(720p)/i)) {
-        result = '720p';
-    } else if (result.match(/(1080i)/i)) {
-        result = '1080i';
-    } else if (result.match(/(576[pi]|480[pi])/i)) {
-        result = 'SD';
-    } else if (result.match(/(1440p)/i)) {
-        result = '144Op';
     } else if (result.match(/(2160p|4k)/i)) {
         result = '4K';
+    } else if (result.match(/(1440p)/i)) {
+        result = '144Op';
+    } else if (result.match(/(1080p|2K)/i)) {
+        result = '1080p';
+    } else if (result.match(/(1080i)/i)) {
+        result = '1080i';
+    } else if (result.match(/(720p)/i)) {
+        result = '720p';
+    } else if (result.match(/(576[pi]|480[pi])/i)) {
+        result = 'SD';
     } else {
         result = '';
     }

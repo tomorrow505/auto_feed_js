@@ -64,10 +64,8 @@ export class MTeamEngine extends BaseEngine {
         const detail = results[0] as any;
         const downloadToken = results[1] as any;
 
-        if (downloadToken) {
-            meta.torrentUrl = downloadToken;
-        } else {
-            meta.torrentUrl = this.currentUrl;
+        if (downloadToken && /^https?:\/\//i.test(String(downloadToken))) {
+            meta.torrentUrl = String(downloadToken);
         }
 
         if (detail) {
@@ -263,7 +261,7 @@ export class MTeamEngine extends BaseEngine {
                 audioCodec = 'AC3(DD)';
                 if (meta.title.match(/DDP|DD\+/)) {
                     audioCodec = 'E-AC3(DDP)';
-                    if (meta.title.match(/Atoms/)) {
+                    if (meta.title.match(/Atmos|Atoms/i)) {
                         audioCodec = 'E-AC3 Atoms(DDP Atoms)';
                     }
                 }

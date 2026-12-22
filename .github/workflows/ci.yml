@@ -28,6 +28,12 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Fetch pinned legacy reference
+        run: npm run legacy:fetch
+
+      - name: Tests (rules, legacy parity, site regressions)
+        run: npm test
+
       - name: Upload dist
         uses: actions/upload-artifact@v4
         with:
