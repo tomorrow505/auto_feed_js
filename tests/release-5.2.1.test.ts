@@ -19,6 +19,8 @@ test('saving settings never exposes them to the host page', async () => {
     const store = new Map<string, string>();
     const events: any[] = [];
     g.window = { location: { host: 'example.org', protocol: 'https:', href: 'https://example.org/' }, dispatchEvent: (e: any) => events.push(e) };
+    // Not a global in Node 18, which CI uses.
+    g.CustomEvent ??= class { detail: unknown; constructor(public type: string, init?: { detail?: unknown }) { this.detail = init?.detail ?? null; } };
     g.GM_setValue = (k: string, v: string) => { store.set(k, v); };
     g.GM_getValue = (k: string, d: unknown) => store.get(k) ?? d;
     const settings = await SettingsService.load();
