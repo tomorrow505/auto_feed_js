@@ -102,7 +102,7 @@
 // @require      https://greasyfork.org/scripts/444988-music-helper/code/music-helper.js?version=1268106
 // @icon         https://kp.m-team.cc//favicon.ico
 // @run-at       document-end
-// @version      2.1.1.7
+// @version      2.1.1.8
 // @grant        GM_xmlhttpRequest
 // @grant        GM_setClipboard
 // @grant        GM_setValue
@@ -11730,6 +11730,12 @@ function auto_feed() {
                 });
                 return new_fetch;
             }
+            function markdownImgToBBCode(text) {
+                // 匹配 ![alt](url)  或  ![](url)
+                return text.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, function(match, alt, url) {
+                    return '[img]' + url + '[/img]';
+                });
+            }
             // https://github.com/lfkid/fuzzy-enigma/blob/master/ECMAScript/使Promise.all()不会rejected从而并行处理多个fetch.md
             const apis = ['api/torrent/detail', 'api/torrent/genDlToken'];
             const getDataFromAPIs = async() => {
@@ -11767,9 +11773,10 @@ function auto_feed() {
                             raw_info.descr = raw_info.descr.replace(/!\[\]\((.*?)\)/g, `[img]$1[/img]\n`);
                         } catch (Err) {}
                     } else {
+                        detail.descr = markdownImgToBBCode(detail.descr);
                         var imgs = detail.descr.match(/\[img\].*?\[\/img\]/g);
                         raw_info.descr.match(/\[img\].*?\[\/img\]/g).forEach((item, index)=>{
-                            raw_info.descr = raw_info.descr.replace(item, imgs[index])
+                            raw_info.descr = raw_info.descr.replace(item, imgs[index]);
                         });
                     }
                 }
